@@ -5,8 +5,10 @@
   import { formatAge } from './time/format'
   import { stepSlider } from './time/step'
   import { selectVisible, emptyState, type PanelState } from './panel/visibleEvents'
-  import { HARDCODED_EVENTS, type EpochEvent } from './data/events'
+  import type { EpochEvent } from './data/events'
+  import { fetchEvents } from './data/api'
   import { divisionAt, tickBoundaries, type TickBoundary } from './data/divisions'
+  import SubmitForm from './components/SubmitForm.svelte'
   import textureUrl from './assets/earth-daymap.jpg'
 
   const PRESENT_YEAR = new Date().getFullYear()
@@ -22,6 +24,10 @@
   let speed = $state(1) // 1×–10×; 1× = full sweep in 10 min (slider space)
   let visible: EpochEvent[] = $state([])
   let panelState: PanelState = $state(emptyState())
+  // Fetched once on load (decision #4); all slider-tick lookups are local.
+  let allEvents: EpochEvent[] = $state([])
+  let eventsLoading = $state(true)
+  let eventsError: string | null = $state(null)
 
   let canvasEl: HTMLCanvasElement
   let globe: GlobeScene | null = null
@@ -52,9 +58,22 @@
   }))
 
   function refreshPanel() {
-    const res = selectVisible(HARDCODED_EVENTS, s, k, performance.now(), panelState)
+    const res = selectVisible(allEvents, s, k, performance.now(), panelState)
     visible = res.visible
     panelState = res.state
+  }
+
+  async function loadEvents() {
+    eventsLoading = true
+    eventsError = null
+    try {
+      allEvents = await fetchEvents()
+    } catch (err) {
+      eventsError = err instanceof Error ? err.message : 'could not load events'
+    } finally {
+      eventsLoading = false
+      refreshPanel()
+    }
   }
 
   function setS(next: number) {
@@ -103,8 +122,8 @@
 
   onMount(() => {
     globe = new GlobeScene(canvasEl, textureUrl)
-    refreshPanel()
     globe.setEra(maFromSlider(s, k))
+    void loadEvents()
   })
   onDestroy(() => {
     if (rafId !== null) cancelAnimationFrame(rafId)
@@ -166,10 +185,17 @@
 
   <aside class="panel" aria-label="Events">
     <h2>Events</h2>
-    {#if visible.length === 0}
+    {#if eventsLoading}
+      <p class="empty">Loading events…</p>
+    {:else if eventsError}
+      <div class="empty">
+        <p>Events could not be loaded.</p>
+        <p class="hint">{eventsError}</p>
+      </div>
+    {:else if visible.length === 0}
       <div class="empty">
         <p>Nothing recorded here yet.</p>
-        <p class="hint">When submissions arrive, an event you add pins a moment to this timeline.</p>
+        <p class="hint">Add an event below to pin a moment to this timeline.</p>
       </div>
     {:else}
       <ul>
@@ -184,5 +210,6 @@
         {/each}
       </ul>
     {/if}
+    <SubmitForm onAdded={() => void loadEvents()} />
   </aside>
 </div>

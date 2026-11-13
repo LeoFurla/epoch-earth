@@ -17,8 +17,10 @@ const point = (id: string, ma: number, importance: EpochEvent['importance'] = 3)
   title: id,
   fromMa: ma,
   toMa: null,
+  uncertaintyMa: null,
   importance,
-  category: 'life'
+  category: 'life',
+  userSubmitted: false
 })
 
 const range = (
@@ -26,7 +28,7 @@ const range = (
   fromMa: number,
   toMa: number,
   importance: EpochEvent['importance'] = 3
-): EpochEvent => ({ id, title: id, fromMa, toMa, importance, category: 'climate' })
+): EpochEvent => ({ id, title: id, fromMa, toMa, uncertaintyMa: null, importance, category: 'climate', userSubmitted: false })
 
 describe('event panel selection', () => {
   it('range events are active while toMa ≤ t ≤ fromMa', () => {
