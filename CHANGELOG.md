@@ -3,6 +3,29 @@
 All notable changes to Epoch Earth are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.0.3] - 2026-11-13
+
+### Added
+
+- M2: ICS 2023-09 divisions + era-driven globe visuals.
+- **ICS 2023-09 chronostratigraphic divisions** (eons, eras, periods,
+  epochs — incl. the new "Ediacaran" period) as data in
+  `src/data/divisions.ts`, with CGMW boundary colors.
+- **Slider boundary ticks**: small ticks at every eon/era/period/epoch
+  boundary along the timeline, colored by rank (eon/era = CGMW pink,
+  period = CGMW orange, epoch = CGMW light blue).
+- **HUD interval readout**: the geologic interval (eon · era · period,
+  period-only in the Hadean) under the time readout.
+- **Era-driven globe shader** replacing the plain Phong material:
+  - Hadean lava glow (procedural crackle) fading out between 4.4 and
+    4.0 Ga as the crust solidifies.
+  - Snowball Earth: full white ice during the Huronian (2.4–2.2 Ga),
+    Sturtian (717–660 Ma) and Marinoan (650–635 Ma) glaciations; lighter
+    ice for the Quaternary ice ages (2.58 Ma – 10 ka).
+  - Atmosphere: pre-GOE sulfur-haze rim transitioning to the blue GOE+
+    atmosphere, rendered as a fresnel rim.
+- **"Modern geography — illustrative"** label in the HUD (v1 honesty).
+
 ## [0.0.2] - 2026-11-13
 
 ### Added

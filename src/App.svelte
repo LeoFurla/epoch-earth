@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte'
   import { GlobeScene } from './globe/GlobeScene'
-  import { maFromSlider, K_DEFAULT, K_ALTERNATIVE, type ScaleK } from './time/mapping'
+  import { maFromSlider, sliderFromMa, K_DEFAULT, K_ALTERNATIVE, T0_MA, type ScaleK } from './time/mapping'
   import { formatAge } from './time/format'
   import { stepSlider } from './time/step'
   import { selectVisible, emptyState, type PanelState } from './panel/visibleEvents'
   import { HARDCODED_EVENTS, type EpochEvent } from './data/events'
+  import { divisionAt, tickBoundaries, type TickBoundary } from './data/divisions'
   import textureUrl from './assets/earth-daymap.jpg'
 
   const PRESENT_YEAR = new Date().getFullYear()
@@ -29,6 +30,26 @@
 
   let ageMa = $derived(maFromSlider(s, k))
   let readout = $derived(formatAge(ageMa, PRESENT_YEAR))
+  let eraText = $derived.by(() => {
+    const div = divisionAt(ageMa)
+    return [div.eon, div.era, div.period].filter((x): x is string => x !== null).join(' · ')
+  })
+
+  // ICS eon/era/period boundary ticks on the slider track (k is fixed per
+  // page load, so positions are computed once).
+  const TICK_HEIGHT: Record<TickBoundary['rank'], number> = { eon: 9, era: 6, period: 4 }
+  interface Tick {
+    pos: number
+    h: number
+    color: string
+    label: string
+  }
+  const ticks: Tick[] = tickBoundaries().map((b) => ({
+    pos: sliderFromMa(b.ma, k),
+    h: TICK_HEIGHT[b.rank],
+    color: b.color,
+    label: `${b.name} — ${formatAge(b.ma, PRESENT_YEAR)}`
+  }))
 
   function refreshPanel() {
     const res = selectVisible(HARDCODED_EVENTS, s, k, performance.now(), panelState)
@@ -39,7 +60,7 @@
   function setS(next: number) {
     s = next
     refreshPanel()
-    globe?.requestRender()
+    globe?.setEra(maFromSlider(s, k))
   }
 
   function togglePlay() {
@@ -61,7 +82,7 @@
     lastT = t
     s = Math.min(1, s + (speed / 600) * dt)
     refreshPanel()
-    globe?.requestRender()
+    globe?.setEra(maFromSlider(s, k))
     if (s >= 1) {
       playing = false
       rafId = null
@@ -83,6 +104,7 @@
   onMount(() => {
     globe = new GlobeScene(canvasEl, textureUrl)
     refreshPanel()
+    globe.setEra(maFromSlider(s, k))
   })
   onDestroy(() => {
     if (rafId !== null) cancelAnimationFrame(rafId)
@@ -102,6 +124,8 @@
 
     <header class="hud">
       <div class="readout" aria-label="Current age">{readout}</div>
+      <div class="era-line" aria-label="Geologic interval">{eraText}</div>
+      <div class="illus">Modern geography — illustrative</div>
       <div class="controls">
         <button class="play" aria-label={playing ? 'Pause' : 'Play'} onclick={togglePlay}>
           {playing ? '❚❚' : '▶'}
@@ -118,6 +142,11 @@
     </header>
 
     <div class="slider-bar">
+      <div class="ticks" aria-hidden="true">
+        {#each ticks as t (t.label)}
+          <span class="tick" style="left: {t.pos * 100}%; height: {t.h}px; background: {t.color}" title={t.label}></span>
+        {/each}
+      </div>
       <input
         type="range"
         min="0"

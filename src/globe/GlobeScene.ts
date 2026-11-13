@@ -9,6 +9,62 @@
 
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { eraState, atmoColor, ATMO_STRENGTH } from './era'
+
+const VERT = /* glsl */ `
+  varying vec3 vNormal;
+  varying vec3 vWorldPos;
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    vNormal = normalize(mat3(modelMatrix) * normal);
+    vWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+const FRAG = /* glsl */ `
+  uniform sampler2D uDay;
+  uniform vec3 uSunDir;
+  uniform float uLava;
+  uniform float uIce;
+  uniform vec3 uAtmoColor;
+  uniform float uAtmoStrength;
+  varying vec3 vNormal;
+  varying vec3 vWorldPos;
+  varying vec2 vUv;
+
+  void main() {
+    vec3 N = normalize(vNormal);
+    vec3 V = normalize(cameraPosition - vWorldPos);
+    float lambert = max(dot(N, uSunDir), 0.0);
+
+    // Modern day surface (M4 adds fresnel pass, clouds, night lights).
+    vec3 surf = texture2D(uDay, vUv).rgb * (0.16 + 0.84 * lambert);
+
+    // Hadean: dark cooling crust with glowing lava cracks (procedural
+    // crackle so the surface is not a flat disc).
+    float n1 = fract(sin(dot(vUv * 512.0, vec2(12.9898, 78.233))) * 43758.5453);
+    float n2 = fract(sin(dot(vUv * 251.0, vec2(39.346, 11.135))) * 23421.5453);
+    float cracks = 0.55 * n1 + 0.45 * texture2D(uDay, vUv * 7.0 + 3.1).r;
+    vec3 lava = mix(
+      vec3(0.05, 0.04, 0.04) * (0.35 + 0.65 * lambert),
+      vec3(1.0, 0.45, 0.15) * (0.5 + 0.5 * lambert),
+      smoothstep(0.52, 0.78, cracks)
+    );
+    surf = mix(surf, lava, uLava);
+
+    // Snowball: white ice coverage.
+    surf = mix(surf, vec3(0.91, 0.95, 1.0) * (0.28 + 0.72 * lambert), uIce);
+
+    // Fresnel atmosphere rim, era-tinted.
+    float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+    vec3 col = surf + uAtmoColor * fres * uAtmoStrength;
+
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
+  }
+`
 
 export class GlobeScene {
   private renderer: THREE.WebGLRenderer
@@ -16,6 +72,7 @@ export class GlobeScene {
   private camera: THREE.PerspectiveCamera
   private controls: OrbitControls
   private resizeObserver: ResizeObserver
+  private uniforms: Record<string, THREE.IUniform>
   private frames = 0
   private raf: number | null = null
   private disposed = false
@@ -28,13 +85,9 @@ export class GlobeScene {
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 300)
     this.camera.position.set(0, 0.6, 3.2)
 
-    // Sun-like key light + soft fill.
-    const sun = new THREE.DirectionalLight(0xffffff, 2.2)
-    sun.position.set(5, 2, 3)
-    this.scene.add(sun)
-    this.scene.add(new THREE.AmbientLight(0x8899bb, 0.35))
-
-    // Earth: 2:1 equirectangular texture on a unit sphere.
+    // Earth: 2:1 equirectangular texture on a unit sphere with a small
+    // era shader (M2): day texture + lambert sun, Hadean lava emissive,
+    // Snowball ice, fresnel atmosphere rim — all driven by Ma uniforms.
     const texture = new THREE.TextureLoader().load(
       textureUrl,
       undefined,
@@ -42,11 +95,21 @@ export class GlobeScene {
       () => this.requestRender() // texture finished loading → draw it
     )
     texture.colorSpace = THREE.SRGBColorSpace
+    texture.wrapS = THREE.RepeatWrapping // allows the lava-crack repeat sampling
     const earthGeo = new THREE.SphereGeometry(1, 64, 40)
-    const earthMat = new THREE.MeshPhongMaterial({
-      map: texture,
-      specular: new THREE.Color(0x223344),
-      shininess: 14
+    this.uniforms = {
+      uDay: { value: texture },
+      // Classic key-light direction (5, 2, 3), normalized.
+      uSunDir: { value: new THREE.Vector3(5, 2, 3).normalize() },
+      uLava: { value: 0 },
+      uIce: { value: 0 },
+      uAtmoColor: { value: new THREE.Color(0x4da3ff) },
+      uAtmoStrength: { value: ATMO_STRENGTH }
+    }
+    const earthMat = new THREE.ShaderMaterial({
+      uniforms: this.uniforms,
+      vertexShader: VERT,
+      fragmentShader: FRAG
     })
     const earth = new THREE.Mesh(earthGeo, earthMat)
     this.scene.add(earth)
@@ -82,6 +145,20 @@ export class GlobeScene {
     this.resizeObserver = new ResizeObserver(() => this.onResize())
     this.resizeObserver.observe(canvas.parentElement ?? canvas)
     this.onResize()
+  }
+
+  /**
+   * Drive the era uniforms from the current age (Ma).
+   * Weights are continuous in Ma (src/globe/era.ts), so changes are
+   * always crossfades — never hard swaps.
+   */
+  setEra(ma: number): void {
+    const st = eraState(ma)
+    this.uniforms.uLava.value = st.lava
+    this.uniforms.uIce.value = st.ice
+    const [r, g, b] = atmoColor(st.atmo)
+    this.uniforms.uAtmoColor.value.setRGB(r, g, b)
+    this.requestRender()
   }
 
   /** Ask the scene to draw (one or a few frames). */
@@ -124,8 +201,7 @@ export class GlobeScene {
         obj.geometry.dispose()
         const mat = obj.material as THREE.Material | THREE.Material[]
         ;(Array.isArray(mat) ? mat : [mat]).forEach((m) => {
-          const mm = m as THREE.MeshPhongMaterial
-          mm.map?.dispose()
+          ;(m as THREE.MeshPhongMaterial).map?.dispose()
           m.dispose()
         })
       }
