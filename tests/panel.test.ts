@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest'
+import {
+  selectVisible,
+  emptyState,
+  LINGER_S,
+  MIN_DISPLAY_MS,
+  MAX_VISIBLE
+} from '../src/panel/visibleEvents'
+import { sliderFromMa, K_DEFAULT } from '../src/time/mapping'
+import type { EpochEvent } from '../src/data/events'
+
+const K = K_DEFAULT
+const NOW = 1_000_000
+
+const point = (id: string, ma: number, importance: EpochEvent['importance'] = 3): EpochEvent => ({
+  id,
+  title: id,
+  fromMa: ma,
+  toMa: null,
+  importance,
+  category: 'life'
+})
+
+const range = (
+  id: string,
+  fromMa: number,
+  toMa: number,
+  importance: EpochEvent['importance'] = 3
+): EpochEvent => ({ id, title: id, fromMa, toMa, importance, category: 'climate' })
+
+describe('event panel selection', () => {
+  it('range events are active while toMa ≤ t ≤ fromMa', () => {
+    const ev = range('r', 717, 660)
+    expect(selectVisible([ev], sliderFromMa(700, K), K, NOW, emptyState()).visible).toHaveLength(1)
+    expect(selectVisible([ev], sliderFromMa(800, K), K, NOW, emptyState()).visible).toHaveLength(0) // not reached yet
+    expect(selectVisible([ev], sliderFromMa(600, K), K, NOW, emptyState()).visible).toHaveLength(0) // already passed
+  })
+
+  it('point events linger in slider space after being passed', () => {
+    const ev = point('p', 66)
+    const s0 = sliderFromMa(66, K)
+    expect(selectVisible([ev], s0 - 1e-4, K, NOW, emptyState()).visible).toHaveLength(0) // not reached yet
+    expect(selectVisible([ev], s0, K, NOW, emptyState()).visible).toHaveLength(1)
+    expect(selectVisible([ev], s0 + LINGER_S, K, NOW, emptyState()).visible).toHaveLength(1) // still lingering
+    expect(selectVisible([ev], s0 + LINGER_S + 1e-4, K, NOW, emptyState()).visible).toHaveLength(0)
+  })
+
+  it('hysteresis keeps an event visible for the minimum display time', () => {
+    const ev = point('p', 66)
+    const state = emptyState()
+    state.since.set('p', NOW - MIN_DISPLAY_MS / 2)
+    const sPast = sliderFromMa(66, K) + LINGER_S + 1e-4
+    expect(selectVisible([ev], sPast, K, NOW, state).visible).toHaveLength(1) // held by hysteresis
+    state.since.set('p', NOW - MIN_DISPLAY_MS - 1)
+    expect(selectVisible([ev], sPast, K, NOW, state).visible).toHaveLength(0) // expired
+  })
+
+  it('caps the visible count and fills by importance', () => {
+    const events: EpochEvent[] = []
+    for (let i = 0; i < 8; i++) {
+      events.push(point(`e${i}`, 100 - i, (1 + (i % 5)) as EpochEvent['importance']))
+    }
+    // Hand-build hysteresis state so all 8 count as visible, then scrub away.
+    const state = emptyState()
+    for (const ev of events) state.since.set(ev.id, NOW - 1) // all within min display
+    const { visible } = selectVisible(events, sliderFromMa(4500, K), K, NOW, state)
+    expect(visible).toHaveLength(MAX_VISIBLE)
+    const importances = visible.map((e) => e.importance)
+    expect([...importances].sort((a, b) => b - a)).toEqual(importances) // importance order
+  })
+
+  it('reports an empty set when nothing is around', () => {
+    const { visible, state } = selectVisible([point('p', 66)], sliderFromMa(3000, K), K, NOW, emptyState())
+    expect(visible).toHaveLength(0)
+    expect(state.since.size).toBe(0)
+  })
+})

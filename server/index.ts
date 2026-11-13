@@ -1,8 +1,12 @@
+import { readFileSync } from 'node:fs'
 import Fastify from 'fastify'
 import fastifyStatic from '@fastify/static'
 
 const PORT = Number(process.env.PORT ?? 8100)
 const DIST_DIR = process.env.DIST_DIR ?? new URL('../dist', import.meta.url).pathname
+const { version } = JSON.parse(
+  readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+) as { version: string }
 
 const app = Fastify({ logger: true })
 
@@ -14,7 +18,7 @@ await app.register(fastifyStatic, { root: DIST_DIR, index: ['index.html'] })
 app.get('/api/health', () => ({
   status: 'ok',
   name: 'epoch-earth',
-  version: '0.0.1'
+  version
 }))
 
 // API 404s stay JSON; anything else falls back to the SPA entry page.

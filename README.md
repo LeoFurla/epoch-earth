@@ -42,6 +42,11 @@ docker compose build && docker compose up -d
 A rebuilt `dist/` is served from the host per request — no container restart
 needed after frontend changes.
 
+## Credits
+
+- Globe texture: NASA Blue Marble (public domain), 2K equirectangular daymap
+  as distributed by Solar System Scope (`src/assets/earth-daymap.jpg`).
+
 ## Ports & volumes
 
 - **8100** — single `app` container (API + static)
