@@ -4,8 +4,10 @@ Deep-time visualizer: a 3D Earth you can orbit while a time slider sweeps from
 4.54 billion years ago to today, with a live event panel. Personal homelab app —
 LAN `ip:8100`, no login in v1.
 
-**Status: M0 scaffold.** The globe, slider, and event panel land in M1+ — see
-`/DATA/AppData/dev/ideas/earth/CONCEPT.md` for the full spec.
+**Status: M2** (ICS 2023-09 divisions on the slider + era-driven globe
+shader). The M1 vertical slice (globe, power-law slider, event panel,
+autoplay) landed in v0.0.2. Full spec:
+`/DATA/AppData/dev/ideas/earth/CONCEPT.md`.
 
 ## Layout
 
@@ -46,6 +48,11 @@ needed after frontend changes.
 
 - Globe texture: NASA Blue Marble (public domain), 2K equirectangular daymap
   as distributed by Solar System Scope (`src/assets/earth-daymap.jpg`).
+- Chronostratigraphy: ICS 2023-09 boundary data as published in the
+  [`vygstep/strat_chart`](https://github.com/vygstep/strat_chart) repository
+  (eons/eras/periods/epochs incl. CGMW boundary colors, in
+  `src/data/divisions.ts`). Glaciation intervals per the ICS 2023-09
+  timescale (Huronian, Sturtian, Marinoan, Quaternary).
 
 ## Ports & volumes
 
