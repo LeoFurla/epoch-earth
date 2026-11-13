@@ -11,11 +11,21 @@ describe('era visual weights', () => {
     expect(smoothstep(0, 1, 2)).toBe(1)
   })
 
-  it('Hadean: full lava, hazy atmosphere', () => {
+  it('Hadean: full lava, hazy atmosphere, no clouds', () => {
     const st = eraState(4500)
     expect(st.lava).toBeCloseTo(1, 6)
     expect(st.atmo).toBeCloseTo(0, 6)
     expect(st.ice).toBeCloseTo(0, 6)
+    expect(st.clouds).toBeCloseTo(0, 6)
+  })
+
+  it('clouds are gated on the GOE: none pre-GOE, full after ~2100 Ma', () => {
+    expect(eraState(3000).clouds).toBeCloseTo(0, 6)
+    expect(eraState(2250).clouds).toBeGreaterThan(0)
+    expect(eraState(2250).clouds).toBeLessThan(1)
+    expect(eraState(2100).clouds).toBeCloseTo(1, 6)
+    expect(eraState(500).clouds).toBeCloseTo(1, 6)
+    expect(eraState(0).clouds).toBeCloseTo(1, 6)
   })
 
   it('lava fades out below the Hadean and is gone by 3800 Ma', () => {
@@ -58,7 +68,7 @@ describe('era visual weights', () => {
     let prev = eraState(T0_MA)
     for (let ma = T0_MA; ma >= 0; ma -= 1) {
       const st = eraState(ma)
-      for (const key of ['lava', 'ice', 'atmo'] as const) {
+      for (const key of ['lava', 'ice', 'atmo', 'clouds'] as const) {
         expect(Math.abs(st[key] - prev[key]), `${key} at ${ma} Ma`).toBeLessThanOrEqual(0.5)
       }
       prev = st
@@ -68,7 +78,7 @@ describe('era visual weights', () => {
   it('weights always stay in [0, 1]', () => {
     for (let ma = 0; ma <= T0_MA; ma += 25) {
       const st = eraState(ma)
-      for (const key of ['lava', 'ice', 'atmo'] as const) {
+      for (const key of ['lava', 'ice', 'atmo', 'clouds'] as const) {
         expect(st[key]).toBeGreaterThanOrEqual(0)
         expect(st[key]).toBeLessThanOrEqual(1)
       }

@@ -11,9 +11,9 @@
  *          ice-age tint.
  * - atmo:  0 = pre-Great-Oxidation hazy atmosphere, 1 = modern blue;
  *          oxygen accumulates ~2450–2250 Ma.
- *
- * Cloud layers and night city lights arrive with their texture sets
- * (M4/v2) and are era-gated there, not here.
+ * - clouds: procedural cloud coverage, gated on the GOE (no life-driven
+ *          clouds in the pre-GOE haze); fades in ~2400–2100 Ma.
+ *          Night city lights stay in v2.
  */
 
 /** Hermite smoothstep on [a, b]: 0 at a, 1 at b, clamped outside. */
@@ -29,6 +29,8 @@ export interface EraState {
   ice: number
   /** 0..1 — atmosphere blend: 0 = pre-GOE haze, 1 = modern blue */
   atmo: number
+  /** 0..1 — procedural cloud coverage (era-gated on the GOE) */
+  clouds: number
 }
 
 /** Hadean lava fades out across these bounds (older → younger). */
@@ -38,6 +40,10 @@ const LAVA_FADE_YOUNGER = 3800
 /** GOE: 0 above 2450 Ma, 1 below 2250 Ma. */
 const GOE_FADE_OLDER = 2450
 const GOE_FADE_YOUNGER = 2250
+
+/** Clouds: 0 above 2400 Ma, 1 below 2100 Ma. */
+const CLOUDS_FADE_OLDER = 2400
+const CLOUDS_FADE_YOUNGER = 2100
 
 interface Glaciation {
   fromMa: number // older bound
@@ -63,6 +69,7 @@ export const ATMO_STRENGTH = 0.6
 export function eraState(ma: number): EraState {
   const lava = smoothstep(LAVA_FADE_YOUNGER, LAVA_FADE_OLDER, ma)
   const atmo = 1 - smoothstep(GOE_FADE_YOUNGER, GOE_FADE_OLDER, ma)
+  const clouds = 1 - smoothstep(CLOUDS_FADE_YOUNGER, CLOUDS_FADE_OLDER, ma)
 
   let ice = 0
   for (const g of GLACIATIONS) {
@@ -74,7 +81,7 @@ export function eraState(ma: number): EraState {
   }
   ice = Math.min(1, ice)
 
-  return { lava, ice, atmo }
+  return { lava, ice, atmo, clouds }
 }
 
 /** Blend the two atmosphere colors by the atmo weight (sRGB). */

@@ -116,6 +116,23 @@ body {
   color: var(--accent);
 }
 
+.cloud-toggle {
+  background: rgba(11, 16, 26, 0.75);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.35rem 0.4rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.cloud-toggle[aria-pressed='true'] {
+  color: var(--fg);
+  border-color: var(--accent);
+}
+.cloud-toggle:hover {
+  color: var(--accent);
+}
+
 /* Slider ---------------------------------------------------------------- */
 
 .slider-bar {
@@ -177,6 +194,26 @@ body {
   color: var(--muted);
 }
 
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.sheet-toggle {
+  display: none; /* mobile bottom sheet only */
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 1rem;
+  cursor: pointer;
+  margin-left: 0.5rem;
+  vertical-align: baseline;
+}
+.sheet-toggle:hover {
+  color: var(--accent);
+}
+
 .panel ul {
   list-style: none;
   margin: 0;
@@ -223,22 +260,46 @@ body {
   margin-top: 0.5rem;
 }
 
-/* Narrow screens: panel stacks under the stage (proper bottom sheet is M4) */
+/* Narrow screens: the panel becomes an overlay bottom sheet on top of a
+   full-height globe; the slider docks above the sheet. */
 
 @media (max-width: 720px) {
   .app {
+    position: relative;
     flex-direction: column;
+    --sheet: 40dvh;
+  }
+  .app.app-expanded {
+    --sheet: 75dvh;
   }
   .stage {
-    flex: 1;
+    flex: none;
+    height: 100dvh;
   }
   .panel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
     width: 100%;
-    height: 45%;
+    height: var(--sheet);
+    transition: height 0.25s ease;
     border-left: none;
     border-top: 1px solid var(--line);
+    border-radius: 14px 14px 0 0;
+    background: rgba(11, 16, 26, 0.94);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.45);
+  }
+  .slider-bar {
+    bottom: calc(var(--sheet) + 0.9rem);
+    transition: bottom 0.25s ease;
   }
   .readout {
     font-size: 1.7rem;
+  }
+  .sheet-toggle {
+    display: inline-block;
   }
 }

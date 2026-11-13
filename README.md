@@ -47,7 +47,8 @@ needed after frontend changes.
 ## Credits
 
 - Globe texture: NASA Blue Marble (public domain), 2K equirectangular daymap
-  as distributed by Solar System Scope (`src/assets/earth-daymap.jpg`).
+  as distributed by Solar System Scope, shipped as WebP
+  (`src/assets/earth-daymap.webp`).
 - Chronostratigraphy: ICS 2023-09 boundary data as published in the
   [`vygstep/strat_chart`](https://github.com/vygstep/strat_chart) repository
   (eons/eras/periods/epochs incl. CGMW boundary colors, in
