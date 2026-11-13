@@ -23,6 +23,54 @@ const VERT = /* glsl */ `
   }
 `
 
+// Cloud layer: procedural FBM value noise on a slightly larger sphere.
+// Each octave uses an integer frequency and the lattice indices are
+// wrapped with mod, so the noise is domain-periodic — seamless at the
+// texture seam. Gated by uClouds (era weight × user toggle).
+const CLOUD_FRAG = /* glsl */ `
+  uniform float uClouds;
+  uniform vec3 uSunDir;
+  varying vec3 vNormal;
+  varying vec2 vUv;
+
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+  }
+
+  float vnoise(vec2 p, vec2 f) {
+    vec2 i = floor(p);
+    vec2 fr = fract(p);
+    vec2 u = fr * fr * (3.0 - 2.0 * fr);
+    vec2 m = mod(i, f);
+    return mix(
+      mix(hash(m), hash(mod(m + vec2(1.0, 0.0), f)), u.x),
+      mix(hash(mod(m + vec2(0.0, 1.0), f)), hash(mod(m + vec2(1.0, 1.0), f)), u.x),
+      u.y
+    );
+  }
+
+  float fbm(vec2 uv) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 5; i++) {
+      vec2 f = vec2(24.0, 12.0) * float(1 << i);
+      v += a * vnoise(uv * f, f);
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  void main() {
+    float n = fbm(vUv);
+    float alpha = uClouds * smoothstep(0.5, 0.72, n);
+    if (alpha < 0.003) discard;
+    float lambert = max(dot(normalize(vNormal), uSunDir), 0.0);
+    vec3 col = vec3(1.0) * (0.3 + 0.7 * lambert);
+    gl_FragColor = vec4(col, alpha);
+    #include <colorspace_fragment>
+  }
+`
+
 const FRAG = /* glsl */ `
   uniform sampler2D uDay;
   uniform vec3 uSunDir;
@@ -39,8 +87,10 @@ const FRAG = /* glsl */ `
     vec3 V = normalize(cameraPosition - vWorldPos);
     float lambert = max(dot(N, uSunDir), 0.0);
 
-    // Modern day surface (M4 adds fresnel pass, clouds, night lights).
-    vec3 surf = texture2D(uDay, vUv).rgb * (0.16 + 0.84 * lambert);
+    vec3 day = texture2D(uDay, vUv).rgb;
+
+    // Modern day surface.
+    vec3 surf = day * (0.16 + 0.84 * lambert);
 
     // Hadean: dark cooling crust with glowing lava cracks (procedural
     // crackle so the surface is not a flat disc).
@@ -57,9 +107,15 @@ const FRAG = /* glsl */ `
     // Snowball: white ice coverage.
     surf = mix(surf, vec3(0.91, 0.95, 1.0) * (0.28 + 0.72 * lambert), uIce);
 
+    // Ocean specular: Blue Marble ocean reads as dark blue-dominant
+    // pixels (b clearly above r); land, deserts and ice do not.
+    float ocean = smoothstep(0.08, 0.2, (day.b - day.r) - 0.05) * (1.0 - uLava);
+    vec3 H = normalize(V + uSunDir);
+    float spec = pow(max(dot(N, H), 0.0), 48.0) * ocean * 0.6;
+
     // Fresnel atmosphere rim, era-tinted.
     float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-    vec3 col = surf + uAtmoColor * fres * uAtmoStrength;
+    vec3 col = surf + spec + uAtmoColor * fres * uAtmoStrength;
 
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
@@ -76,6 +132,9 @@ export class GlobeScene {
   private frames = 0
   private raf: number | null = null
   private disposed = false
+  private cloudsEnabled = true
+  private currentMa = 0
+  private cloudUniforms!: Record<string, THREE.IUniform>
 
   constructor(canvas: HTMLCanvasElement, textureUrl: string) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
@@ -106,6 +165,8 @@ export class GlobeScene {
       uAtmoColor: { value: new THREE.Color(0x4da3ff) },
       uAtmoStrength: { value: ATMO_STRENGTH }
     }
+    // The cloud layer shares the sun-direction uniform object.
+    this.cloudUniforms = { uClouds: { value: 0 }, uSunDir: this.uniforms.uSunDir }
     const earthMat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       vertexShader: VERT,
@@ -113,6 +174,19 @@ export class GlobeScene {
     })
     const earth = new THREE.Mesh(earthGeo, earthMat)
     this.scene.add(earth)
+
+    // Clouds: transparent shell, static (rotating would force continuous
+    // rendering and break the render-on-demand policy). Gated by the era
+    // weight in setEra and by setCloudsEnabled (HUD toggle).
+    const cloudMat = new THREE.ShaderMaterial({
+      uniforms: this.cloudUniforms,
+      vertexShader: VERT,
+      fragmentShader: CLOUD_FRAG,
+      transparent: true,
+      depthWrite: false
+    })
+    const clouds = new THREE.Mesh(new THREE.SphereGeometry(1.015, 64, 40), cloudMat)
+    this.scene.add(clouds)
 
     // Starfield: ~1500 points on a large sphere around the globe.
     const starCount = 1500
@@ -154,11 +228,19 @@ export class GlobeScene {
    */
   setEra(ma: number): void {
     const st = eraState(ma)
+    this.currentMa = ma
     this.uniforms.uLava.value = st.lava
     this.uniforms.uIce.value = st.ice
     const [r, g, b] = atmoColor(st.atmo)
     this.uniforms.uAtmoColor.value.setRGB(r, g, b)
+    this.cloudUniforms.uClouds.value = st.clouds * (this.cloudsEnabled ? 1 : 0)
     this.requestRender()
+  }
+
+  /** HUD toggle: show or hide the cloud layer (era gating still applies). */
+  setCloudsEnabled(on: boolean): void {
+    this.cloudsEnabled = on
+    this.setEra(this.currentMa)
   }
 
   /** Ask the scene to draw (one or a few frames). */

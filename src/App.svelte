@@ -9,7 +9,7 @@
   import { fetchEvents } from './data/api'
   import { divisionAt, tickBoundaries, type TickBoundary } from './data/divisions'
   import SubmitForm from './components/SubmitForm.svelte'
-  import textureUrl from './assets/earth-daymap.jpg'
+  import textureUrl from './assets/earth-daymap.webp'
 
   const PRESENT_YEAR = new Date().getFullYear()
 
@@ -28,6 +28,8 @@
   let allEvents: EpochEvent[] = $state([])
   let eventsLoading = $state(true)
   let eventsError: string | null = $state(null)
+  let cloudsOn = $state(true) // HUD toggle for the cloud layer
+  let sheetExpanded = $state(false) // mobile bottom sheet, expanded?
 
   let canvasEl: HTMLCanvasElement
   let globe: GlobeScene | null = null
@@ -80,6 +82,11 @@
     s = next
     refreshPanel()
     globe?.setEra(maFromSlider(s, k))
+  }
+
+  function toggleClouds() {
+    cloudsOn = !cloudsOn
+    globe?.setCloudsEnabled(cloudsOn)
   }
 
   function togglePlay() {
@@ -137,7 +144,7 @@
   }
 </script>
 
-<div class="app">
+<div class="app" class:app-expanded={sheetExpanded}>
   <div class="stage">
     <canvas class="globe-canvas" bind:this={canvasEl}></canvas>
 
@@ -154,6 +161,9 @@
             <option value={v}>{v}×</option>
           {/each}
         </select>
+        <button class="cloud-toggle" onclick={toggleClouds} aria-pressed={cloudsOn}>
+          ☁ {cloudsOn ? 'on' : 'off'}
+        </button>
         <a class="k-toggle" href={k === K_DEFAULT ? `/?k=${K_ALTERNATIVE}` : '/'}>
           scale k={k}{k === K_DEFAULT ? ' · try k=4' : ' · back to k=3'}
         </a>
@@ -184,7 +194,16 @@
   </div>
 
   <aside class="panel" aria-label="Events">
-    <h2>Events</h2>
+    <h2 class="panel-head">
+      Events
+      <button
+        class="sheet-toggle"
+        onclick={() => (sheetExpanded = !sheetExpanded)}
+        aria-label={sheetExpanded ? 'Collapse event sheet' : 'Expand event sheet'}
+      >
+        {sheetExpanded ? '▾' : '▴'}
+      </button>
+    </h2>
     {#if eventsLoading}
       <p class="empty">Loading events…</p>
     {:else if eventsError}

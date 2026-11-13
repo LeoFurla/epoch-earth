@@ -3,6 +3,50 @@
 All notable changes to Epoch Earth are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.0] - 2026-11-13
+
+### Added
+
+- M4 polish:
+  - **Ocean specular highlight** in the globe shader: the ocean mask is
+    derived procedurally from the day texture, lit toward the sun
+    (gone during the Hadean lava phase).
+  - **Procedural cloud layer** on a transparent shell, era-gated on the
+    Great Oxidation (no clouds in the pre-GOE haze, fading in
+    ~2400–2100 Ma), with a **clouds on/off toggle in the HUD**.
+  - **Mobile bottom sheet**: on ≤720px screens the event panel becomes
+    an overlay bottom sheet over a full-height globe (40dvh collapsed,
+    75dvh expanded, chevron toggle); the slider docks above the sheet.
+  - Globe texture now ships as **WebP** (2048×1024, ~144 KB, was 463 KB
+    JPEG); `cwebp -q 82`.
+  - Verified the render-on-demand policy (draw only while controls move,
+    time plays, or after resize) and the devicePixelRatio cap of 2.
+- Version bump to 0.1.0 (first stable-ish release: M1–M4 complete).
+
+## [0.0.4] - 2026-11-13
+
+### Added
+
+- M3 data layer:
+  - **SQLite/Drizzle `events` table** (WAL) on the `epoch-earth_db`
+    named volume; schema per the concept doc (Ma floats, importance,
+    category, soft delete).
+  - **66-event curated seed** (repo-versioned `server/data/seed-events.json`,
+    stable ids, source URL + license per event), upserted on startup
+    without resurrecting soft-deleted rows.
+  - **API**: `GET /api/events` (explicit response shape, no email),
+    `POST /api/events` (zod-validated: title ≤ 50 chars, number + unit
+    Ga/Ma/ka/yrs BP/CE-BCE with optional CE/BCE and month/day for CE-BCE,
+    uncertainty derived from what was typed),
+    `DELETE /api/events/:id` (soft delete, user-submitted events only).
+  - **Hardening**: rate limiting (120 req/min global, 10/min per
+    POST/DELETE), 8 KB request body limit, `trustProxy` off (LAN-direct
+    deployment), prepared statements throughout.
+  - **Shared age math** (`src/time/age.ts`, client + server): CE y →
+    `(presentYear − y)/1e6` Ma, BCE y → `(presentYear + y)/1e6` Ma.
+  - **Submission form** in the event panel; the panel now fetches
+    `/api/events` once on load instead of using the hard-coded list.
+
 ## [0.0.3] - 2026-11-13
 
 ### Added
