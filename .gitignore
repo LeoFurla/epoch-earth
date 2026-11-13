@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+*.log
+*.bak
+.DS_Store
+data/
+AGENTS.md

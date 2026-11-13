@@ -1,0 +1,24 @@
+name: epoch-earth
+
+# Deploy: docker compose build && docker compose up -d
+# The frontend is built on the host (docker run, see README) and bind-mounted
+# read-only, so a rebuilt dist/ is live without recreating the container.
+
+services:
+  app:
+    build: .
+    container_name: epoch-earth
+    restart: unless-stopped
+    working_dir: /app
+
+    env_file: .env
+    volumes:
+      - ./dist:/app/dist:ro
+      - earthdb:/data # SQLite volume (DB wiring lands in M3)
+
+    ports:
+      - "0.0.0.0:8100:8100"
+
+volumes:
+  earthdb:
+    name: epoch-earth_db
