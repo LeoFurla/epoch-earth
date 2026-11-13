@@ -4,5 +4,5 @@ dist/
 *.log
 *.bak
 .DS_Store
-data/
+/data/
 AGENTS.md
