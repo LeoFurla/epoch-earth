@@ -12,12 +12,12 @@
   },
   "dependencies": {
     "@fastify/static": "10.1.11",
-    "fastify": "5.12.8",
-    "three": "0.187.0"
+    "fastify": "5.12.8"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
     "svelte": "5.57.3",
+    "three": "0.187.0",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "typescript": "7.0.2",
     "vite": "8.3.8",
