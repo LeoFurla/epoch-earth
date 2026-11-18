@@ -17,7 +17,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     parameters are ignored safely.
   - **Event detail view**: clicking an event row expands it in place to
     show the description, ± uncertainty, license and a Source link (curated
-    events), or a "user note" marker (submissions). All 66 curated events
+    events), or a "user note" marker (submissions). The detail collapses
+    automatically once the event leaves the panel (its time has passed,
+    hysteresis elapsed — or it was crowded out by the 5-slot cap), and the
+    `ev=` parameter leaves the URL with it. All 66 curated events
     now carry a 1–2 sentence factual description (Wikipedia, CC BY-SA 4.0);
     `GET /api/events` returns `body`/`sourceUrl`/`license` for them (nulls
     for user submissions).

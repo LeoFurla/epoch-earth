@@ -91,6 +91,13 @@
     const res = selectVisible(allEvents, s, k, performance.now(), panelState)
     visible = res.visible
     panelState = res.state
+    // If the selected event has left the panel — its time has passed
+    // (hysteresis elapsed, handled by the trailing flush below) or it was
+    // crowded out by the 5-slot cap — collapse the detail view.
+    if (selectedId !== null && !visible.some((e) => e.id === selectedId)) {
+      selectedId = null
+      scheduleUrl()
+    }
     // Hysteresis entries are only pruned by the next selectVisible call, so
     // schedule one trailing pass: the panel clears MIN_DISPLAY_MS after the
     // last slider input even if the user never touches the slider again.
@@ -120,14 +127,7 @@
       eventsError = err instanceof Error ? err.message : 'could not load events'
     } finally {
       eventsLoading = false
-      refreshPanel()
-      // Shared ?ev= that is not visible at the restored age (the user had
-      // selected the event, then scrubbed away before sharing) — drop the
-      // selection so the URL and the view agree.
-      if (selectedId !== null && !visible.some((e) => e.id === selectedId)) {
-        selectedId = null
-        scheduleUrl()
-      }
+      refreshPanel() // also collapses a shared ?ev= that isn't visible at the restored age
     }
   }
 
