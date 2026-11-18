@@ -4,7 +4,7 @@
   import { maFromSlider, sliderFromMa, K_DEFAULT, K_ALTERNATIVE, T0_MA, type ScaleK } from './time/mapping'
   import { formatAge } from './time/format'
   import { stepSlider } from './time/step'
-  import { selectVisible, emptyState, type PanelState } from './panel/visibleEvents'
+  import { selectVisible, emptyState, MIN_DISPLAY_MS, type PanelState } from './panel/visibleEvents'
   import type { EpochEvent } from './data/events'
   import { fetchEvents } from './data/api'
   import { divisionAt, tickBoundaries, type TickBoundary } from './data/divisions'
@@ -35,6 +35,7 @@
   let globe: GlobeScene | null = null
   let rafId: number | null = null
   let lastT = 0
+  let staleTimer: number | null = null
 
   let ageMa = $derived(maFromSlider(s, k))
   let readout = $derived(formatAge(ageMa, PRESENT_YEAR))
@@ -63,6 +64,20 @@
     const res = selectVisible(allEvents, s, k, performance.now(), panelState)
     visible = res.visible
     panelState = res.state
+    // Hysteresis entries are only pruned by the next selectVisible call, so
+    // schedule one trailing pass: the panel clears MIN_DISPLAY_MS after the
+    // last slider input even if the user never touches the slider again.
+    if (res.pendingFlush) {
+      if (staleTimer === null) {
+        staleTimer = window.setTimeout(() => {
+          staleTimer = null
+          refreshPanel()
+        }, MIN_DISPLAY_MS + 16)
+      }
+    } else if (staleTimer !== null) {
+      clearTimeout(staleTimer)
+      staleTimer = null
+    }
   }
 
   async function loadEvents() {
@@ -135,6 +150,8 @@
   onDestroy(() => {
     if (rafId !== null) cancelAnimationFrame(rafId)
     rafId = null
+    if (staleTimer !== null) clearTimeout(staleTimer)
+    staleTimer = null
     globe?.dispose()
   })
 

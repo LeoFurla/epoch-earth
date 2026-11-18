@@ -31,7 +31,23 @@ export async function submitEvent(input: SubmitInput): Promise<SubmitResult> {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input)
   })
-  const body = (await res.json()) as { error?: string }
-  if (!res.ok) return { ok: false, message: body.error ?? `submission failed (${res.status})` }
+  // The rate limiter's 429 has a non-JSON body — a bare res.json() would
+  // throw and wedge the submit form (M5 fix).
+  let serverError: string | undefined
+  try {
+    serverError = ((await res.json()) as { error?: string }).error
+  } catch {
+    // non-JSON error body (e.g. rate-limit 429)
+  }
+  if (!res.ok) {
+    return {
+      ok: false,
+      message:
+        serverError ??
+        (res.status === 429
+          ? 'Too many submissions — please wait a minute.'
+          : `submission failed (${res.status})`)
+    }
+  }
   return { ok: true, message: 'Added to the timeline.' }
 }

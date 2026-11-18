@@ -41,6 +41,13 @@ describe('GET /api/events', () => {
       expect(e).not.toHaveProperty('email')
     }
   })
+
+  it('returns events in a stable chronological order (oldest first)', async () => {
+    const events = JSON.parse((await getEvents()).payload)
+    for (let i = 1; i < events.length; i++) {
+      expect(events[i - 1].fromMa).toBeGreaterThanOrEqual(events[i].fromMa)
+    }
+  })
 })
 
 describe('POST /api/events', () => {
@@ -93,6 +100,12 @@ describe('POST /api/events', () => {
     expect((await post({ title: 'Too old', value: 5, unit: 'Ga' })).statusCode).toBe(400)
     expect((await post({ title: 'Nothing', value: 0, unit: 'Ma' })).statusCode).toBe(400)
   })
+
+  it('rejects impossible calendar days (e.g. Feb 30)', async () => {
+    const res = await post({ title: 'Feb 30', value: 1066, unit: 'CE-BCE', era: 'CE', month: 2, day: 30 })
+    expect(res.statusCode).toBe(400)
+    expect(JSON.parse(res.payload).error).toBe('day 30 does not exist in month 2')
+  })
 })
 
 describe('seed upsert (concept §7.4)', () => {
@@ -132,5 +145,21 @@ describe('DELETE /api/events/:id', () => {
     // Curated (seed) event: not deletable, and the row is untouched.
     expect((await app.inject({ method: 'DELETE', url: '/api/events/earth-formation' })).statusCode).toBe(404)
     expect((await app.inject({ method: 'DELETE', url: '/api/events/no-such-id' })).statusCode).toBe(404)
+  })
+})
+
+describe('rate limiting', () => {
+  // Runs last: the earlier POST tests have already consumed the 10/min
+  // per-route budget, so every request in this burst must be rejected.
+  it('rejects a POST burst with 429 once the limit is exhausted', async () => {
+    for (let i = 0; i < 5; i++) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/events',
+        payload: JSON.stringify({ title: `Burst ${i}`, value: 66, unit: 'Ma' }),
+        headers: { 'content-type': 'application/json' }
+      })
+      expect(res.statusCode).toBe(429)
+    }
   })
 })

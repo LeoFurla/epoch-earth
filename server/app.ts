@@ -17,7 +17,7 @@ import fastifyStatic from '@fastify/static'
 import fastifyRateLimit from '@fastify/rate-limit'
 import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
-import { eq, isNull } from 'drizzle-orm'
+import { desc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { eventsTable, SCHEMA_SQL } from './schema.ts'
 import { ageToMa, ageUncertaintyMa } from '../src/time/age.ts'
@@ -73,7 +73,12 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
 
   app.get('/api/events', () => {
     // Explicit response shape — email never leaves the API.
-    const rows = db.select().from(eventsTable).where(isNull(eventsTable.deletedAt)).all()
+    const rows = db
+      .select()
+      .from(eventsTable)
+      .where(isNull(eventsTable.deletedAt))
+      .orderBy(desc(eventsTable.fromMa))
+      .all()
     return rows.map((r) => ({
       id: r.id,
       title: r.title,
@@ -109,6 +114,12 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
       }
       if ((month !== undefined || day !== undefined) && unit !== 'CE-BCE') {
         return reply.status(400).send({ error: 'month and day are only valid for CE-BCE' })
+      }
+      // The calendar day must exist in the given month (Feb 30 etc.).
+      // Proleptic Gregorian leap rules on the absolute year — fine for v1,
+      // where BCE calendar dates are already approximate.
+      if (unit === 'CE-BCE' && month !== undefined && day !== undefined && day > daysInMonth(month, value)) {
+        return reply.status(400).send({ error: `day ${day} does not exist in month ${month}` })
       }
       const presentYear = new Date().getFullYear()
       const ma = ageToMa(value, unit, era ?? 'CE', presentYear)
@@ -169,6 +180,13 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
   })
 
   return app
+}
+
+/** Days in the given month of the given (absolute) year, proleptic Gregorian. */
+export function daysInMonth(month: number, year: number): number {
+  const y = Math.trunc(Math.abs(year))
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
+  return [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
 }
 
 function openDatabase(dbPath: string, seedPath: string): Database.Database {

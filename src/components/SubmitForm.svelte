@@ -1,6 +1,6 @@
 <script lang="ts">
   import { AGE_UNITS, type AgeUnit, type CalendarEra } from '../time/age'
-  import { submitEvent, type SubmitInput } from '../data/api'
+  import { submitEvent, type SubmitInput, type SubmitResult } from '../data/api'
 
   let { onAdded }: { onAdded: () => void } = $props()
 
@@ -35,7 +35,14 @@
       month: isCalendar && month !== '' ? Number(month) : undefined,
       day: isCalendar && day !== '' ? Number(day) : undefined
     }
-    const result = await submitEvent(input)
+    let result: SubmitResult
+    try {
+      result = await submitEvent(input)
+    } catch (err) {
+      // Network failure or unexpected response — surface it and keep the form
+      // usable (M5 fix: a thrown 429 used to leave the form wedged at busy).
+      result = { ok: false, message: err instanceof Error ? err.message : 'submission failed' }
+    }
     status = { text: result.message, ok: result.ok }
     if (result.ok) {
       reset()

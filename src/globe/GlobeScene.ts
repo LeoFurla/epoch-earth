@@ -135,6 +135,7 @@ export class GlobeScene {
   private cloudsEnabled = true
   private currentMa = 0
   private cloudUniforms!: Record<string, THREE.IUniform>
+  private dayMap: THREE.Texture
 
   constructor(canvas: HTMLCanvasElement, textureUrl: string) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
@@ -147,17 +148,17 @@ export class GlobeScene {
     // Earth: 2:1 equirectangular texture on a unit sphere with a small
     // era shader (M2): day texture + lambert sun, Hadean lava emissive,
     // Snowball ice, fresnel atmosphere rim — all driven by Ma uniforms.
-    const texture = new THREE.TextureLoader().load(
+    this.dayMap = new THREE.TextureLoader().load(
       textureUrl,
       undefined,
       undefined,
       () => this.requestRender() // texture finished loading → draw it
     )
-    texture.colorSpace = THREE.SRGBColorSpace
-    texture.wrapS = THREE.RepeatWrapping // allows the lava-crack repeat sampling
+    this.dayMap.colorSpace = THREE.SRGBColorSpace
+    this.dayMap.wrapS = THREE.RepeatWrapping // allows the lava-crack repeat sampling
     const earthGeo = new THREE.SphereGeometry(1, 64, 40)
     this.uniforms = {
-      uDay: { value: texture },
+      uDay: { value: this.dayMap },
       // Classic key-light direction (5, 2, 3), normalized.
       uSunDir: { value: new THREE.Vector3(5, 2, 3).normalize() },
       uLava: { value: 0 },
@@ -288,6 +289,9 @@ export class GlobeScene {
         })
       }
     })
+    // The day map is only referenced through ShaderMaterial.uniforms (not
+    // material.map), so the traverse above never freed it (M5 fix).
+    this.dayMap.dispose()
     this.renderer.dispose()
   }
 }

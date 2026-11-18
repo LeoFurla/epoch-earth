@@ -76,4 +76,24 @@ describe('event panel selection', () => {
     expect(visible).toHaveLength(0)
     expect(state.since.size).toBe(0)
   })
+
+  it('flags pendingFlush while stale hysteresis entries linger, cleared by a trailing pass', () => {
+    const evs = [point('a', 500, 5)]
+    const s0 = sliderFromMa(500, K)
+
+    // Active at the slider position: no stale entries.
+    const r1 = selectVisible(evs, s0, K, NOW, emptyState())
+    expect(r1.visible.map((e) => e.id)).toEqual(['a'])
+    expect(r1.pendingFlush).toBe(false)
+
+    // Jump away: 'a' is no longer active but kept by hysteresis → pending.
+    const r2 = selectVisible(evs, s0 + 0.1, K, NOW + 100, r1.state)
+    expect(r2.visible.map((e) => e.id)).toEqual(['a'])
+    expect(r2.pendingFlush).toBe(true)
+
+    // Trailing pass after MIN_DISPLAY_MS: the stale entry is pruned.
+    const r3 = selectVisible(evs, s0 + 0.1, K, NOW + 100 + MIN_DISPLAY_MS + 1, r2.state)
+    expect(r3.visible).toHaveLength(0)
+    expect(r3.pendingFlush).toBe(false)
+  })
 })
