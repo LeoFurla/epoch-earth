@@ -105,7 +105,7 @@
     gap: 0.5rem;
     margin-top: 1rem;
     padding-top: 1rem;
-    border-top: 1px solid var(--border, rgba(255, 255, 255, 0.15));
+    border-top: 1px solid var(--border);
   }
   h3 {
     margin: 0;
@@ -134,14 +134,14 @@
     font: inherit;
     background: transparent;
     color: inherit;
-    border: 1px solid var(--border, rgba(255, 255, 255, 0.2));
+    border: 1px solid var(--border);
     border-radius: 6px;
     padding: 0.3rem 0.5rem;
   }
   button {
     font: inherit;
     padding: 0.4rem 0.7rem;
-    border: 1px solid var(--border, rgba(255, 255, 255, 0.2));
+    border: 1px solid var(--border);
     border-radius: 6px;
     background: rgba(80, 140, 255, 0.25);
     color: inherit;

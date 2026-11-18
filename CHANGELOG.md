@@ -3,6 +3,53 @@
 All notable changes to Epoch Earth are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0] - 2026-11-18
+
+### Added
+
+- M6 — shareable URLs, event detail view, k setting, UX/a11y pass.
+  - **Shareable URLs**: the page URL now encodes the full view state —
+    `?ma=<Ma>&k=<3|4|5>&cam=<x,y,z>&ev=<event id>`. Age is absolute (not
+    slider position, which depends on k); camera and selected event are
+    optional. Opening the link restores the same view, no account. The URL
+    is kept in sync with `history.replaceState` (debounced 300 ms) while
+    scrubbing, orbiting, changing k or selecting an event; malformed
+    parameters are ignored safely.
+  - **Event detail view**: clicking an event row expands it in place to
+    show the description, ± uncertainty, license and a Source link (curated
+    events), or a "user note" marker (submissions). All 66 curated events
+    now carry a 1–2 sentence factual description (Wikipedia, CC BY-SA 4.0);
+    `GET /api/events` returns `body`/`sourceUrl`/`license` for them (nulls
+    for user submissions).
+  - **k setting**: the timeline scale exponent is a user setting — presets
+    **3/4/5** as a segmented control in the HUD (default **4**), persisted
+    in `localStorage`. Switching k keeps the displayed age pinned (the
+    slider remaps). A valid `?k=` in a shared URL wins for that page load
+    without rewriting the stored preference.
+  - **Onboarding + accessibility**: one-time dismissible first-visit hint
+    (auto-dismisses on the first timeline/globe/sheet interaction);
+    `:focus-visible` outlines, `prefers-reduced-motion` support, `aria-expanded`
+    on event rows, `Escape` collapses the mobile bottom sheet.
+
+### Changed
+
+- **Default k is 4** (was 3): the slider scale for first-time users gives
+  more track to recent time. Existing `?k=4` comparison URLs now just set
+  the k setting; the old "try k=4" HUD link is removed.
+- `GET /api/events` responses include `body`, `sourceUrl` and `license`
+  (still no email, ever).
+- The "Modern geography — illustrative" HUD label got a background pill
+  (the M5-flagged contrast issue over bright clouds is fixed properly).
+- Event panel rows are now buttons (keyboard-operable detail toggle).
+
+### Tests
+
+- 12 → 14 test files, 72 → 87 tests: new `kSetting` (parse/store/initial,
+  URL-over-wins) and `share/url` (encode/decode round-trips, clamping,
+  malformed input) suites; mapping/step/panel tests extended to all three
+  k presets; seed test asserts every event has a description; server test
+  covers the new list fields (seed metadata, user nulls).
+
 ## [0.1.1] - 2026-11-18
 
 ### Fixed

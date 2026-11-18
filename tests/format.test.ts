@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatAge, THRESHOLDS } from '../src/time/format'
+import { formatAge, formatMagnitude, THRESHOLDS } from '../src/time/format'
 
 const Y = 2026 // fixed present year for deterministic tests
 
@@ -44,5 +44,17 @@ describe('readout formatting (one format per range)', () => {
     expect(THRESHOLDS.GA_MA).toBeGreaterThan(THRESHOLDS.MA)
     expect(THRESHOLDS.MA).toBeGreaterThan(THRESHOLDS.KA)
     expect(THRESHOLDS.KA).toBeGreaterThan(THRESHOLDS.YR_BP)
+  })
+})
+
+describe('magnitude formatting (± values, no reference point)', () => {
+  it('uses one magnitude unit per range', () => {
+    expect(formatMagnitude(3800)).toBe('3.8 Ga')
+    expect(formatMagnitude(66)).toBe('66 Ma')
+    expect(formatMagnitude(0.5)).toBe('500 ka')
+    expect(formatMagnitude(0.012)).toBe('12 ka')
+    expect(formatMagnitude(0.0025)).toBe('2500 yrs')
+    expect(formatMagnitude(THRESHOLDS.YR_BP)).toBe('1000 yrs')
+    expect(formatMagnitude(1 / 1e6)).toBe('1 yrs')
   })
 })

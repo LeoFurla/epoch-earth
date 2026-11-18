@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte'
   import { GlobeScene } from './globe/GlobeScene'
-  import { maFromSlider, sliderFromMa, K_DEFAULT, K_ALTERNATIVE, T0_MA, type ScaleK } from './time/mapping'
-  import { formatAge } from './time/format'
+  import { maFromSlider, sliderFromMa, K_PRESETS, type ScaleK } from './time/mapping'
+  import { formatAge, formatMagnitude } from './time/format'
   import { stepSlider } from './time/step'
+  import { initialK, saveStoredK } from './state/kSetting'
+  import { parseShare, encodeShare } from './share/url'
   import { selectVisible, emptyState, MIN_DISPLAY_MS, type PanelState } from './panel/visibleEvents'
   import type { EpochEvent } from './data/events'
   import { fetchEvents } from './data/api'
@@ -13,17 +15,19 @@
 
   const PRESENT_YEAR = new Date().getFullYear()
 
-  // Scale exponent: k = 3 default, ?k=4 in the URL to compare (M1 decision #1).
-  const k: ScaleK =
-    new URLSearchParams(location.search).get('k') === String(K_ALTERNATIVE)
-      ? K_ALTERNATIVE
-      : K_DEFAULT
+  // Shareable URL (M6): parsed once on load — age, k, camera, selected event.
+  const shared = parseShare(location.search)
 
-  let s = $state(0) // slider position: 0 = 4540 Ma, 1 = today
+  // Scale exponent (M6): presets 3/4/5, default 4, localStorage; a valid
+  // ?k= from a shared link wins for this page load.
+  let k = $state<ScaleK>(initialK(location.search))
+
+  let s = $state(shared.ma !== null ? sliderFromMa(shared.ma, k) : 0) // 0 = 4540 Ma, 1 = today
   let playing = $state(false)
   let speed = $state(1) // 1×–10×; 1× = full sweep in 10 min (slider space)
   let visible: EpochEvent[] = $state([])
   let panelState: PanelState = $state(emptyState())
+  let selectedId: string | null = $state(shared.eventId)
   // Fetched once on load (decision #4); all slider-tick lookups are local.
   let allEvents: EpochEvent[] = $state([])
   let eventsLoading = $state(true)
@@ -31,11 +35,32 @@
   let cloudsOn = $state(true) // HUD toggle for the cloud layer
   let sheetExpanded = $state(false) // mobile bottom sheet, expanded?
 
+  const INTRO_KEY = 'epoch-earth.intro-seen'
+  function initialIntroSeen(): boolean {
+    try {
+      return localStorage.getItem(INTRO_KEY) === '1'
+    } catch {
+      return false
+    }
+  }
+  let introSeen = $state(initialIntroSeen())
+  function dismissIntro() {
+    if (introSeen) return
+    introSeen = true
+    try {
+      localStorage.setItem(INTRO_KEY, '1')
+    } catch {
+      // storage unavailable — the hint simply reappears next visit
+    }
+  }
+
   let canvasEl: HTMLCanvasElement
+  let sheetToggleEl: HTMLButtonElement
   let globe: GlobeScene | null = null
   let rafId: number | null = null
   let lastT = 0
   let staleTimer: number | null = null
+  let urlTimer: number | null = null
 
   let ageMa = $derived(maFromSlider(s, k))
   let readout = $derived(formatAge(ageMa, PRESENT_YEAR))
@@ -44,8 +69,8 @@
     return [div.eon, div.era, div.period].filter((x): x is string => x !== null).join(' · ')
   })
 
-  // ICS eon/era/period boundary ticks on the slider track (k is fixed per
-  // page load, so positions are computed once).
+  // ICS eon/era/period boundary ticks (M6: k is a live setting, so the
+  // positions are derived instead of computed once per load).
   const TICK_HEIGHT: Record<TickBoundary['rank'], number> = { eon: 9, era: 6, period: 4 }
   interface Tick {
     pos: number
@@ -53,12 +78,14 @@
     color: string
     label: string
   }
-  const ticks: Tick[] = tickBoundaries().map((b) => ({
-    pos: sliderFromMa(b.ma, k),
-    h: TICK_HEIGHT[b.rank],
-    color: b.color,
-    label: `${b.name} — ${formatAge(b.ma, PRESENT_YEAR)}`
-  }))
+  let ticks: Tick[] = $derived.by(() =>
+    tickBoundaries().map((b) => ({
+      pos: sliderFromMa(b.ma, k),
+      h: TICK_HEIGHT[b.rank],
+      color: b.color,
+      label: `${b.name} — ${formatAge(b.ma, PRESENT_YEAR)}`
+    }))
+  )
 
   function refreshPanel() {
     const res = selectVisible(allEvents, s, k, performance.now(), panelState)
@@ -85,18 +112,56 @@
     eventsError = null
     try {
       allEvents = await fetchEvents()
+      // A shared ?ev= id that no longer exists (deleted) — drop the selection.
+      if (selectedId !== null && !allEvents.some((e) => e.id === selectedId)) {
+        selectedId = null
+      }
     } catch (err) {
       eventsError = err instanceof Error ? err.message : 'could not load events'
     } finally {
       eventsLoading = false
       refreshPanel()
+      // Shared ?ev= that is not visible at the restored age (the user had
+      // selected the event, then scrubbed away before sharing) — drop the
+      // selection so the URL and the view agree.
+      if (selectedId !== null && !visible.some((e) => e.id === selectedId)) {
+        selectedId = null
+        scheduleUrl()
+      }
     }
   }
 
   function setS(next: number) {
+    dismissIntro() // first timeline interaction = the hint has been read
     s = next
     refreshPanel()
     globe?.setEra(maFromSlider(s, k))
+    scheduleUrl()
+  }
+
+  /** "± X · license · user note" — parts joined only when present. */
+  function factLine(ev: EpochEvent): string {
+    const parts: string[] = []
+    if (ev.uncertaintyMa !== null && ev.uncertaintyMa > 0) parts.push(`± ${formatMagnitude(ev.uncertaintyMa)}`)
+    if (ev.license) parts.push(ev.license)
+    if (ev.userSubmitted) parts.push('user note')
+    return parts.join(' · ')
+  }
+
+  function setK(next: ScaleK) {
+    if (next === k) return
+    const ma = maFromSlider(s, k)
+    k = next
+    saveStoredK(next)
+    s = sliderFromMa(ma, next)
+    refreshPanel()
+    globe?.setEra(ma)
+    scheduleUrl()
+  }
+
+  function selectEvent(id: string) {
+    selectedId = selectedId === id ? null : id
+    scheduleUrl()
   }
 
   function toggleClouds() {
@@ -105,6 +170,7 @@
   }
 
   function togglePlay() {
+    dismissIntro()
     playing = !playing
     if (playing) {
       lastT = performance.now()
@@ -124,12 +190,33 @@
     s = Math.min(1, s + (speed / 600) * dt)
     refreshPanel()
     globe?.setEra(maFromSlider(s, k))
+    scheduleUrl()
     if (s >= 1) {
       playing = false
       rafId = null
       return
     }
     rafId = requestAnimationFrame(loop)
+  }
+
+  // Shareable URL (M6): trailing-debounced replaceState — the URL reflects
+  // the state 300 ms after the last age/camera/selection change.
+  function pushUrl() {
+    if (globe === null) return
+    const q = encodeShare({
+      ma: maFromSlider(s, k),
+      k,
+      cam: globe.getCameraPose(),
+      eventId: selectedId
+    })
+    history.replaceState(null, '', `?${q}`)
+  }
+  function scheduleUrl() {
+    if (urlTimer !== null) clearTimeout(urlTimer)
+    urlTimer = window.setTimeout(() => {
+      urlTimer = null
+      pushUrl()
+    }, 300)
   }
 
   // Unit-aware arrow-key stepping (§7.1): the range input's native arrow
@@ -142,16 +229,31 @@
     setS(stepSlider(s, k, dir, e.shiftKey))
   }
 
+  // Escape collapses the mobile bottom sheet (not while typing in a field).
+  function onGlobalKeydown(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || !sheetExpanded) return
+    const t = e.target as HTMLElement | null
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return
+    sheetExpanded = false
+    sheetToggleEl?.focus()
+  }
+
   onMount(() => {
     globe = new GlobeScene(canvasEl, textureUrl)
+    globe.onPoseChange = () => scheduleUrl()
+    if (shared.cam !== null) globe.setCameraPose(shared.cam)
     globe.setEra(maFromSlider(s, k))
+    window.addEventListener('keydown', onGlobalKeydown)
     void loadEvents()
   })
   onDestroy(() => {
+    window.removeEventListener('keydown', onGlobalKeydown)
     if (rafId !== null) cancelAnimationFrame(rafId)
     rafId = null
     if (staleTimer !== null) clearTimeout(staleTimer)
     staleTimer = null
+    if (urlTimer !== null) clearTimeout(urlTimer)
+    urlTimer = null
     globe?.dispose()
   })
 
@@ -163,7 +265,7 @@
 
 <div class="app" class:app-expanded={sheetExpanded}>
   <div class="stage">
-    <canvas class="globe-canvas" bind:this={canvasEl}></canvas>
+    <canvas class="globe-canvas" bind:this={canvasEl} onpointerdown={dismissIntro}></canvas>
 
     <header class="hud">
       <div class="readout" aria-label="Current age">{readout}</div>
@@ -181,9 +283,15 @@
         <button class="cloud-toggle" onclick={toggleClouds} aria-pressed={cloudsOn}>
           ☁ {cloudsOn ? 'on' : 'off'}
         </button>
-        <a class="k-toggle" href={k === K_DEFAULT ? `/?k=${K_ALTERNATIVE}` : '/'}>
-          scale k={k}{k === K_DEFAULT ? ' · try k=4' : ' · back to k=3'}
-        </a>
+        <div class="k-group" role="radiogroup" aria-label="Timeline scale (k)">
+          {#each K_PRESETS as preset}
+            <label class="k-opt">
+              <!-- checked + onchange (not bind:group) so setK remaps the slider and keeps the age pinned -->
+              <input type="radio" name="scale-k" value={preset} checked={k === preset} onchange={() => setK(preset)} />
+              k={preset}
+            </label>
+          {/each}
+        </div>
       </div>
     </header>
 
@@ -208,6 +316,13 @@
         <span>today</span>
       </div>
     </div>
+
+    {#if !introSeen}
+      <div class="intro-hint" role="note">
+        <span>Drag to orbit · move the timeline through deep time · click an event for details</span>
+        <button aria-label="Dismiss hint" onclick={dismissIntro}>×</button>
+      </div>
+    {/if}
   </div>
 
   <aside class="panel" aria-label="Events">
@@ -215,7 +330,11 @@
       Events
       <button
         class="sheet-toggle"
-        onclick={() => (sheetExpanded = !sheetExpanded)}
+        bind:this={sheetToggleEl}
+        onclick={() => {
+          dismissIntro()
+          sheetExpanded = !sheetExpanded
+        }}
         aria-label={sheetExpanded ? 'Collapse event sheet' : 'Expand event sheet'}
       >
         {sheetExpanded ? '▾' : '▴'}
@@ -237,11 +356,31 @@
       <ul>
         {#each visible as ev (ev.id)}
           <li>
-            <div class="ev-title">{ev.title}</div>
-            <div class="ev-meta">
-              <span class="cat">{ev.category}</span>
-              <span class="age">{ageLabel(ev)}</span>
-            </div>
+            <button
+              class="ev-row"
+              onclick={() => selectEvent(ev.id)}
+              aria-expanded={selectedId === ev.id}
+              aria-controls={selectedId === ev.id ? `ev-detail-${ev.id}` : undefined}
+            >
+              <span class="ev-title">{ev.title}</span>
+              <span class="ev-meta">
+                <span class="cat">{ev.category}</span>
+                <span class="age">{ageLabel(ev)}</span>
+              </span>
+            </button>
+            {#if selectedId === ev.id && (ev.body || ev.sourceUrl || factLine(ev))}
+              <div class="ev-detail" id={`ev-detail-${ev.id}`}>
+                {#if ev.body}
+                  <p class="ev-body">{ev.body}</p>
+                {/if}
+                {#if factLine(ev)}
+                  <p class="ev-facts">{factLine(ev)}</p>
+                {/if}
+                {#if ev.sourceUrl}
+                  <a class="ev-source" href={ev.sourceUrl} target="_blank" rel="noopener noreferrer">Source ↗</a>
+                {/if}
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>

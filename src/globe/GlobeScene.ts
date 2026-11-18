@@ -215,7 +215,10 @@ export class GlobeScene {
     // Clamped zoom: no deep zoom into the surface.
     this.controls.minDistance = 1.4
     this.controls.maxDistance = 6
-    this.controls.addEventListener('change', () => this.requestRender())
+    this.controls.addEventListener('change', () => {
+      this.requestRender()
+      this.onPoseChange?.(this.getCameraPose())
+    })
 
     this.resizeObserver = new ResizeObserver(() => this.onResize())
     this.resizeObserver.observe(canvas.parentElement ?? canvas)
@@ -243,6 +246,30 @@ export class GlobeScene {
     this.cloudsEnabled = on
     this.setEra(this.currentMa)
   }
+
+  /**
+   * Camera pose for shareable URLs (M6). Pan is disabled so the target is
+   * always the origin — the camera position alone is the full pose.
+   */
+  getCameraPose(): { x: number; y: number; z: number } {
+    return {
+      x: this.camera.position.x,
+      y: this.camera.position.y,
+      z: this.camera.position.z
+    }
+  }
+
+  /** Restore a camera pose (from a shared URL), clamped to the zoom range. */
+  setCameraPose(pose: { x: number; y: number; z: number }): void {
+    const len = Math.hypot(pose.x, pose.y, pose.z)
+    if (!Number.isFinite(len) || len <= 0) return
+    const scale = Math.min(this.controls.maxDistance, Math.max(this.controls.minDistance, len)) / len
+    this.camera.position.set(pose.x * scale, pose.y * scale, pose.z * scale)
+    this.requestRender()
+  }
+
+  /** Set by the app (M6) to sync the shareable URL while the user orbits. */
+  onPoseChange: ((pose: { x: number; y: number; z: number }) => void) | null = null
 
   /** Ask the scene to draw (one or a few frames). */
   requestRender(): void {
