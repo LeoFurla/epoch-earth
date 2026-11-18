@@ -3,6 +3,40 @@
 All notable changes to Epoch Earth are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.1] - 2026-11-18
+
+### Fixed
+
+- M5 stabilisation (repository audit found no P0/P1; the P2 list below
+  lives in this entry — manual GitHub-issue tracking is paused for now):
+  - **Submit form no longer wedges on rate-limit 429s**: the client survives
+    non-JSON error bodies, shows a readable message, and the form stays
+    usable.
+  - **Impossible calendar dates rejected** (e.g. 30 Feb, 31 Apr, 29 Feb in
+    non-leap years) via a `daysInMonth` helper on the server.
+  - **Day-map texture disposed** in `GlobeScene.dispose()` — it was only
+    reachable through `ShaderMaterial.uniforms` and never freed.
+  - **`GET /api/events` returns a stable chronological order**
+    (`ORDER BY from_ma DESC`).
+  - **Mobile HUD contrast**: stronger text shadow on the "illustrative"
+    label, which washed out over bright globe areas.
+  - **Stale hysteresis events**: the panel now clears events that fell out of
+    range MIN_DISPLAY_MS after the last slider input, instead of waiting for
+    the next slider input.
+- Version bump to 0.1.1.
+
+### Added
+
+- Regression tests:
+  - seed-file invariants (unique ids, ordered ranges, ages within the
+    timeline, source/license/category/importance on every event)
+  - `daysInMonth` calendar helper (leap-year rules)
+  - client `submitEvent`/`fetchEvents` error paths (JSON 400, non-JSON 429,
+    other non-JSON errors, 201, load failure)
+  - server POST rate limiting (429 burst)
+  - `GET /api/events` ordering
+  - panel `pendingFlush` hysteresis-flush flag
+
 ## [0.1.0] - 2026-11-13
 
 ### Added

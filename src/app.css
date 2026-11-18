@@ -71,7 +71,7 @@ body {
 .illus {
   font-size: 0.72rem;
   color: var(--muted);
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 10px rgba(0, 0, 0, 0.9);
 }
 
 .controls {

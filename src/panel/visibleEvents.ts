@@ -36,7 +36,7 @@ export function selectVisible(
   k: number,
   now: number,
   state: PanelState
-): { visible: EpochEvent[]; state: PanelState } {
+): { visible: EpochEvent[]; state: PanelState; pendingFlush: boolean } {
   const active = new Set<string>()
 
   for (const ev of events) {
@@ -67,5 +67,9 @@ export function selectVisible(
     })
     .slice(0, MAX_VISIBLE)
 
-  return { visible, state: { since: nextSince } }
+  // Non-active entries only leave the panel on a later selectVisible call —
+  // flag them so the caller can schedule that trailing pass (M5 fix: the
+  // panel used to show stale events until the next slider input).
+  const pendingFlush = [...nextSince.keys()].some((id) => !active.has(id))
+  return { visible, state: { since: nextSince }, pendingFlush }
 }
