@@ -6,3 +6,4 @@ dist/
 .DS_Store
 /data/
 AGENTS.md
+docs/PERF-BASELINE.md
