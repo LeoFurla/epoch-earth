@@ -2,14 +2,18 @@
  * Event model (concept §7.2). fromMa = older bound, toMa = younger bound
  * (null = point event). Ages in Ma before present.
  *
- * Client side: this is the shape of `GET /api/events` (no email, no source
- * metadata — the server strips those on purpose).
+ * Client side: this is the shape of `GET /api/events` (no email, ever).
+ * Curated (seed) events carry body/sourceUrl/license for the M6 detail
+ * view; user submissions have nulls for all three.
  */
 export type EventCategory = 'geology' | 'life' | 'climate' | 'human' | 'user'
 
 export interface EpochEvent {
   id: string
   title: string
+  body: string | null // curated description; user events have none
+  sourceUrl: string | null // curated source; user events have none
+  license: string | null // license of the source material
   fromMa: number // older bound
   toMa: number | null // younger bound; null = point event
   uncertaintyMa: number | null // ± in Ma, from what was typed

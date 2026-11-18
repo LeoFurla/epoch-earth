@@ -35,6 +35,7 @@ export interface BuildOptions {
 interface SeedEvent {
   id: string
   title: string
+  body: string
   fromMa: number
   toMa: number | null
   importance: number
@@ -82,6 +83,11 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     return rows.map((r) => ({
       id: r.id,
       title: r.title,
+      // M6 event detail view: curated events carry description + source
+      // metadata; user submissions have nulls for all three.
+      body: r.body,
+      sourceUrl: r.sourceUrl,
+      license: r.license,
       fromMa: r.fromMa,
       toMa: r.toMa,
       uncertaintyMa: r.uncertaintyMa,
@@ -207,9 +213,10 @@ function upsertSeeds(db: Database.Database, seedPath: string): void {
   const stmt = db.prepare(
     `INSERT INTO events
        (id, title, body, from_ma, to_ma, uncertainty_ma, importance, category, source_url, license, user_submitted, created_at)
-     VALUES (?, ?, NULL, ?, ?, NULL, ?, ?, ?, ?, 0, 0)
+     VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 0, 0)
      ON CONFLICT (id) DO UPDATE SET
        title = excluded.title,
+       body = excluded.body,
        from_ma = excluded.from_ma,
        to_ma = excluded.to_ma,
        importance = excluded.importance,
@@ -220,7 +227,7 @@ function upsertSeeds(db: Database.Database, seedPath: string): void {
   )
   const upsertAll = db.transaction((rows: SeedEvent[]) => {
     for (const r of rows) {
-      stmt.run(r.id, r.title, r.fromMa, r.toMa, r.importance, r.category, r.sourceUrl, r.license)
+      stmt.run(r.id, r.title, r.body, r.fromMa, r.toMa, r.importance, r.category, r.sourceUrl, r.license)
     }
   })
   upsertAll(seeds)

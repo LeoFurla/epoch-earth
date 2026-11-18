@@ -44,3 +44,15 @@ export function formatAge(ma: number, presentYear = new Date().getFullYear()): s
   const year = presentYear - years
   return year > 0 ? `${year} CE` : `${1 - year} BCE`
 }
+
+/**
+ * Format an age *magnitude* (a ± value, no reference point): "3.8 Ga",
+ * "66 Ma", "500 ka", "2500 yrs". Used for the event detail view's
+ * uncertainty (M6).
+ */
+export function formatMagnitude(ma: number): string {
+  if (ma >= THRESHOLDS.GA_MA) return `${trim(ma / 1000)} Ga`
+  if (ma >= THRESHOLDS.MA) return `${trim(ma)} Ma`
+  if (ma >= THRESHOLDS.KA) return `${trim(ma * 1000)} ka`
+  return `${Math.round(ma * 1e6)} yrs`
+}

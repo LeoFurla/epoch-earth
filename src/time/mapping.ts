@@ -4,12 +4,15 @@
  *
  * Slider scale (concept §7.1): position s ∈ [0,1] (0 = 4540 Ma, 1 = today)
  * maps to age by a power law:  Ma(s) = T0 · (1 − s)^k
+ *
+ * k is a user setting (M6): presets 3/4/5, default 3, persisted in
+ * localStorage (src/state/kSetting.ts).
  */
 
 export const T0_MA = 4540
-export const K_DEFAULT = 3
-export const K_ALTERNATIVE = 4
-export type ScaleK = 3 | 4
+export const K_PRESETS = [3, 4, 5] as const
+export type ScaleK = (typeof K_PRESETS)[number]
+export const K_DEFAULT: ScaleK = 3
 
 export const clamp01 = (x: number): number => Math.min(1, Math.max(0, x))
 

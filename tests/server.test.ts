@@ -42,6 +42,15 @@ describe('GET /api/events', () => {
     }
   })
 
+  it('seeds carry description + source for the detail view (M6)', async () => {
+    const events = JSON.parse((await getEvents()).payload)
+    for (const e of events.filter((e: { userSubmitted: boolean }) => !e.userSubmitted)) {
+      expect(e.body.length).toBeGreaterThan(0)
+      expect(e.sourceUrl.startsWith('http')).toBe(true)
+      expect(e.license.length).toBeGreaterThan(0)
+    }
+  })
+
   it('returns events in a stable chronological order (oldest first)', async () => {
     const events = JSON.parse((await getEvents()).payload)
     for (let i = 1; i < events.length; i++) {
@@ -69,7 +78,12 @@ describe('POST /api/events', () => {
     expect(body.userSubmitted).toBe(true)
 
     const list = JSON.parse((await getEvents()).payload)
-    expect(list.find((e: { id: string }) => e.id === body.id)).toBeDefined()
+    const user = list.find((e: { id: string }) => e.id === body.id)
+    expect(user).toBeDefined()
+    // User submissions have no curated metadata (M6 detail view).
+    expect(user.body).toBeNull()
+    expect(user.sourceUrl).toBeNull()
+    expect(user.license).toBeNull()
   })
 
   it('converts CE-BCE with era and month/day', async () => {

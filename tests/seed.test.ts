@@ -10,6 +10,7 @@ import { T0_MA } from '../src/time/mapping.ts'
 interface SeedEvent {
   id: string
   title: string
+  body: string
   fromMa: number
   toMa: number | null
   importance: number
@@ -43,9 +44,10 @@ describe('seed file invariants', () => {
     }
   })
 
-  it('carries a title, source, license, category and importance on every event', () => {
+  it('carries a title, description, source, license, category and importance on every event', () => {
     for (const s of seeds) {
       expect(s.title.length).toBeGreaterThan(0)
+      expect(s.body.length).toBeGreaterThan(0) // M6 detail-view description
       expect(Number.isInteger(s.importance)).toBe(true)
       expect(s.importance).toBeGreaterThanOrEqual(1)
       expect(s.importance).toBeLessThanOrEqual(5)

@@ -6,7 +6,7 @@ import {
   MIN_DISPLAY_MS,
   MAX_VISIBLE
 } from '../src/panel/visibleEvents'
-import { sliderFromMa, K_DEFAULT } from '../src/time/mapping'
+import { sliderFromMa, K_DEFAULT, K_PRESETS } from '../src/time/mapping'
 import type { EpochEvent } from '../src/data/events'
 
 const K = K_DEFAULT
@@ -15,6 +15,9 @@ const NOW = 1_000_000
 const point = (id: string, ma: number, importance: EpochEvent['importance'] = 3): EpochEvent => ({
   id,
   title: id,
+  body: null,
+  sourceUrl: null,
+  license: null,
   fromMa: ma,
   toMa: null,
   uncertaintyMa: null,
@@ -28,7 +31,19 @@ const range = (
   fromMa: number,
   toMa: number,
   importance: EpochEvent['importance'] = 3
-): EpochEvent => ({ id, title: id, fromMa, toMa, uncertaintyMa: null, importance, category: 'climate', userSubmitted: false })
+): EpochEvent => ({
+  id,
+  title: id,
+  body: null,
+  sourceUrl: null,
+  license: null,
+  fromMa,
+  toMa,
+  uncertaintyMa: null,
+  importance,
+  category: 'climate',
+  userSubmitted: false
+})
 
 describe('event panel selection', () => {
   it('range events are active while toMa ≤ t ≤ fromMa', () => {
@@ -36,6 +51,15 @@ describe('event panel selection', () => {
     expect(selectVisible([ev], sliderFromMa(700, K), K, NOW, emptyState()).visible).toHaveLength(1)
     expect(selectVisible([ev], sliderFromMa(800, K), K, NOW, emptyState()).visible).toHaveLength(0) // not reached yet
     expect(selectVisible([ev], sliderFromMa(600, K), K, NOW, emptyState()).visible).toHaveLength(0) // already passed
+  })
+
+  it('range visibility holds at every k preset (M6)', () => {
+    const ev = range('r', 717, 660)
+    for (const k of K_PRESETS) {
+      expect(selectVisible([ev], sliderFromMa(700, k), k, NOW, emptyState()).visible).toHaveLength(1)
+      expect(selectVisible([ev], sliderFromMa(800, k), k, NOW, emptyState()).visible).toHaveLength(0) // not reached yet
+      expect(selectVisible([ev], sliderFromMa(600, k), k, NOW, emptyState()).visible).toHaveLength(0) // already passed
+    }
   })
 
   it('point events linger in slider space after being passed', () => {
