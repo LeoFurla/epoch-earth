@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { T0_MA, maFromSlider, sliderFromMa, K_DEFAULT, K_PRESETS } from '../src/time/mapping'
 
 describe('power-law slider mapping', () => {
-  it('defaults to k = 4 with presets 3/4/5 (M6 setting)', () => {
-    expect(K_DEFAULT).toBe(4)
+  it('defaults to k = 3 with presets 3/4/5 (M6 setting)', () => {
+    expect(K_DEFAULT).toBe(3)
     expect([...K_PRESETS]).toEqual([3, 4, 5])
   })
 

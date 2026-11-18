@@ -27,9 +27,9 @@ describe('k setting (M6)', () => {
     expect(parseK('abc')).toBeNull()
   })
 
-  it('defaults to 4 when nothing is stored', () => {
+  it('defaults to 3 when nothing is stored', () => {
     vi.stubGlobal('localStorage', fakeStorage())
-    expect(loadStoredK()).toBe(4)
+    expect(loadStoredK()).toBe(3)
   })
 
   it('round-trips through localStorage', () => {
@@ -42,10 +42,10 @@ describe('k setting (M6)', () => {
 
   it('falls back to the default for corrupt values and broken storage', () => {
     vi.stubGlobal('localStorage', { getItem: () => '9', setItem: () => {} })
-    expect(loadStoredK()).toBe(4)
+    expect(loadStoredK()).toBe(3)
     // localStorage.getItem missing entirely → TypeError, caught
     vi.stubGlobal('localStorage', { setItem: () => {} })
-    expect(loadStoredK()).toBe(4)
+    expect(loadStoredK()).toBe(3)
   })
 
   it('initialK: a valid ?k= wins, invalid ones fall back to the stored value', () => {

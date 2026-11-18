@@ -1,5 +1,5 @@
 /**
- * Scale-exponent (k) user setting (M6): presets 3/4/5, default 4, persisted
+ * Scale-exponent (k) user setting (M6): presets 3/4/5, default 3, persisted
  * in localStorage. A `?k=` URL parameter overrides the stored setting for
  * that page load only (shareable URLs carry it) — it never rewrites the
  * stored preference.

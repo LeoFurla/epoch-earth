@@ -25,7 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     `GET /api/events` returns `body`/`sourceUrl`/`license` for them (nulls
     for user submissions).
   - **k setting**: the timeline scale exponent is a user setting — presets
-    **3/4/5** as a segmented control in the HUD (default **4**), persisted
+    **3/4/5** as a segmented control in the HUD (default **3**), persisted
     in `localStorage`. Switching k keeps the displayed age pinned (the
     slider remaps). A valid `?k=` in a shared URL wins for that page load
     without rewriting the stored preference.
@@ -36,9 +36,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- **Default k is 4** (was 3): the slider scale for first-time users gives
-  more track to recent time. Existing `?k=4` comparison URLs now just set
-  the k setting; the old "try k=4" HUD link is removed.
+- The old `?k=4` comparison URL override and the "try k=4" HUD link are
+  removed in favour of the k setting (default k stays 3; a `?k=` in a
+  shared URL sets it for that page load).
 - `GET /api/events` responses include `body`, `sourceUrl` and `license`
   (still no email, ever).
 - The "Modern geography — illustrative" HUD label got a background pill

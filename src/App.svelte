@@ -18,7 +18,7 @@
   // Shareable URL (M6): parsed once on load — age, k, camera, selected event.
   const shared = parseShare(location.search)
 
-  // Scale exponent (M6): presets 3/4/5, default 4, localStorage; a valid
+  // Scale exponent (M6): presets 3/4/5, default 3, localStorage; a valid
   // ?k= from a shared link wins for this page load.
   let k = $state<ScaleK>(initialK(location.search))
 
