@@ -1,16 +1,25 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte'
   import { GlobeScene } from './globe/GlobeScene'
-  import { maFromSlider, sliderFromMa, K_PRESETS, type ScaleK } from './time/mapping'
+  import { maFromSlider, sliderFromMa, type ScaleK } from './time/mapping'
   import { formatAge, formatMagnitude } from './time/format'
   import { stepSlider } from './time/step'
   import { initialK, saveStoredK } from './state/kSetting'
+  import {
+    mobileQuery,
+    loadStoredRotation,
+    saveStoredRotation,
+    rotationAdjustable as isRotationAdjustable,
+    type DeviceEnv
+  } from './state/rotationSetting'
+  import { loadStoredClouds, saveStoredClouds } from './state/cloudSetting'
   import { parseShare, encodeShare } from './share/url'
   import { selectVisible, emptyState, MIN_DISPLAY_MS, type PanelState } from './panel/visibleEvents'
   import type { EpochEvent } from './data/events'
   import { fetchEvents } from './data/api'
   import { divisionAt, tickBoundaries, type TickBoundary } from './data/divisions'
   import SubmitForm from './components/SubmitForm.svelte'
+  import SettingsModal from './components/SettingsModal.svelte'
   import textureUrl from './assets/earth-daymap.webp'
 
   const PRESENT_YEAR = new Date().getFullYear()
@@ -32,7 +41,22 @@
   let allEvents: EpochEvent[] = $state([])
   let eventsLoading = $state(true)
   let eventsError: string | null = $state(null)
-  let cloudsOn = $state(true) // HUD toggle for the cloud layer
+
+  // Settings (M7). The device environment decides the rotation default:
+  // on for desktop/tablet, off for mobile (the media query matches the CSS
+  // mobile breakpoint), off entirely when the OS asks for reduced motion.
+  const rmQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+  const mobileMq = mobileQuery()
+  let reducedMotion = $state(rmQuery.matches)
+  function deviceEnv(): DeviceEnv {
+    return { mobile: mobileMq.matches, reducedMotion }
+  }
+  let rotationOn = $state(loadStoredRotation(deviceEnv()))
+  // Reduced motion wins over the stored preference for this session (the
+  // stored choice is kept — it comes back if the OS preference is lifted).
+  let effectiveRotation = $derived(reducedMotion ? false : rotationOn)
+  let cloudsOn = $state(loadStoredClouds()) // persisted since it moved to the settings modal
+  let settingsOpen = $state(false) // settings dialog (M7)
   let sheetExpanded = $state(false) // mobile bottom sheet, expanded?
 
   const INTRO_KEY = 'epoch-earth.intro-seen'
@@ -56,6 +80,7 @@
 
   let canvasEl: HTMLCanvasElement
   let sheetToggleEl: HTMLButtonElement
+  let settingsButtonEl: HTMLButtonElement
   let globe: GlobeScene | null = null
   let rafId: number | null = null
   let lastT = 0
@@ -164,9 +189,36 @@
     scheduleUrl()
   }
 
-  function toggleClouds() {
-    cloudsOn = !cloudsOn
-    globe?.setCloudsEnabled(cloudsOn)
+  function setClouds(on: boolean) {
+    cloudsOn = on
+    saveStoredClouds(on)
+    globe?.setCloudsEnabled(on)
+  }
+
+  function setRotation(on: boolean) {
+    rotationOn = on
+    saveStoredRotation(on)
+    globe?.setAmbientRotation(reducedMotion ? false : on)
+  }
+
+  function openSettings() {
+    dismissIntro()
+    // On phones the dialog and the event sheet cannot share the screen: the
+    // sheet collapses so the dialog has the space above it.
+    sheetExpanded = false
+    settingsOpen = true
+  }
+
+  function closeSettings() {
+    if (!settingsOpen) return
+    settingsOpen = false
+    settingsButtonEl?.focus() // focus back where the dialog came from
+  }
+
+  // OS reduced-motion changed mid-session: the globe must react immediately.
+  function onReducedMotionChange(e: MediaQueryListEvent) {
+    reducedMotion = e.matches
+    globe?.setAmbientRotation(e.matches ? false : rotationOn)
   }
 
   function togglePlay() {
@@ -229,9 +281,25 @@
     setS(stepSlider(s, k, dir, e.shiftKey))
   }
 
-  // Escape collapses the mobile bottom sheet (not while typing in a field).
+  // Escape closes the settings dialog first; otherwise it collapses the
+  // mobile bottom sheet (not while typing in a field).
   function onGlobalKeydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !sheetExpanded) return
+    if (e.key === 'Tab' && settingsOpen) {
+      // Tab landed outside the open dialog (HUD buttons are still reachable)
+      // — pull the focus back into the dialog instead of leaving the modal.
+      const dialog = document.querySelector<HTMLElement>('.settings-dialog')
+      if (dialog && !dialog.contains(e.target as Node)) {
+        e.preventDefault()
+        dialog.querySelector<HTMLElement>('button, input, select')?.focus()
+      }
+      return
+    }
+    if (e.key !== 'Escape') return
+    if (settingsOpen) {
+      closeSettings()
+      return
+    }
+    if (!sheetExpanded) return
     const t = e.target as HTMLElement | null
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return
     sheetExpanded = false
@@ -243,11 +311,15 @@
     globe.onPoseChange = () => scheduleUrl()
     if (shared.cam !== null) globe.setCameraPose(shared.cam)
     globe.setEra(maFromSlider(s, k))
+    globe.setCloudsEnabled(cloudsOn)
+    globe.setAmbientRotation(effectiveRotation)
     window.addEventListener('keydown', onGlobalKeydown)
+    rmQuery.addEventListener('change', onReducedMotionChange)
     void loadEvents()
   })
   onDestroy(() => {
     window.removeEventListener('keydown', onGlobalKeydown)
+    rmQuery.removeEventListener('change', onReducedMotionChange)
     if (rafId !== null) cancelAnimationFrame(rafId)
     rafId = null
     if (staleTimer !== null) clearTimeout(staleTimer)
@@ -280,22 +352,22 @@
             <option value={v}>{v}×</option>
           {/each}
         </select>
-        <button class="cloud-toggle" onclick={toggleClouds} aria-pressed={cloudsOn}>
-          ☁ {cloudsOn ? 'on' : 'off'}
+        <!-- Settings (k, rotation, clouds) moved to a dialog (M7); the
+             timeline controls (play, speed) stay here: time is the main
+             interaction and belongs on the timeline. -->
+        <button
+          class="settings-open"
+          bind:this={settingsButtonEl}
+          onclick={openSettings}
+          aria-haspopup="dialog"
+          aria-expanded={settingsOpen}
+        >
+          ⚙ Settings
         </button>
-        <div class="k-group" role="radiogroup" aria-label="Timeline scale (k)">
-          {#each K_PRESETS as preset}
-            <label class="k-opt">
-              <!-- checked + onchange (not bind:group) so setK remaps the slider and keeps the age pinned -->
-              <input type="radio" name="scale-k" value={preset} checked={k === preset} onchange={() => setK(preset)} />
-              k={preset}
-            </label>
-          {/each}
-        </div>
       </div>
     </header>
 
-    <div class="slider-bar">
+    <div class="slider-bar" inert={settingsOpen || undefined}>
       <div class="ticks" aria-hidden="true">
         {#each ticks as t (t.label)}
           <span class="tick" style="left: {t.pos * 100}%; height: {t.h}px; background: {t.color}" title={t.label}></span>
@@ -323,9 +395,30 @@
         <button aria-label="Dismiss hint" onclick={dismissIntro}>×</button>
       </div>
     {/if}
+
+    {#if settingsOpen}
+      <div
+        class="settings-backdrop"
+        onclick={(e) => {
+          // Click outside the dialog closes it; clicks inside stay in the dialog.
+          if (e.target === e.currentTarget) closeSettings()
+        }}
+      >
+        <SettingsModal
+          {k}
+          rotationOn={effectiveRotation}
+          rotationAdjustable={isRotationAdjustable(deviceEnv())}
+          {cloudsOn}
+          setK={setK}
+          setRotation={setRotation}
+          setClouds={setClouds}
+          onClose={closeSettings}
+        />
+      </div>
+    {/if}
   </div>
 
-  <aside class="panel" aria-label="Events">
+  <aside class="panel" aria-label="Events" inert={settingsOpen || undefined}>
     <h2 class="panel-head">
       Events
       <button

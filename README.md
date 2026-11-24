@@ -4,9 +4,11 @@ Deep-time visualizer: a 3D Earth you can orbit while a time slider sweeps from
 4.54 billion years ago to today, with a live event panel. Personal homelab app —
 LAN `ip:8100`, no login in v1.
 
-**Status: M3** (SQLite/Drizzle events, curated seed, submission form,
-validated API, fetched event panel). M2 added ICS 2023-09 divisions and the
-era-driven globe shader. The M1 vertical slice is v0.0.2. Full spec:
+**Status: M7** (v0.3.0) — ambient globe rotation as a user setting, plus a
+settings dialog for the timeline scale (k), rotation and the cloud layer.
+Earlier milestones: M5 stabilisation (0.1.1), M6 UX redesign + shareable URLs
++ event detail view + k setting (0.2.0), M3 SQLite/Drizzle events, M2 ICS
+divisions + era shader, M1 vertical slice. Full spec:
 `/DATA/AppData/dev/ideas/earth/CONCEPT.md`.
 
 ## Layout

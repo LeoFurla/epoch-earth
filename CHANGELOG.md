@@ -3,6 +3,80 @@
 All notable changes to Epoch Earth are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-11-24
+
+### Added
+
+- M7 — ambient globe rotation as a user setting, and a settings dialog.
+  - **Ambient rotation**: the earth and cloud meshes drift slowly on their own
+  (1.5°/s, about one turn every four minutes; the clouds drift at 1.3× so they
+  are not locked to the surface). It is an independent setting — it has nothing
+  to do with timeline autoplay and never changes the selected age. A single
+  continuous render loop drives it (the one sanctioned exception to the
+  render-on-demand policy; the devicePixelRatio cap of 2 is unchanged).
+  - **Device-class defaults**: on for desktop/tablet, off for mobile (the media
+  query matches the 720 px bottom-sheet breakpoint), off entirely when the OS
+  requests `prefers-reduced-motion` (in that case the control is disabled and
+  the dialog explains why). Persisted in localStorage (`epoch-earth.rotation`);
+  a stored choice beats the device default on later visits.
+  - **Interaction-aware**: only manual orbit/zoom pauses it (OrbitControls
+  `start`/`end`, plus a 200 ms release cooldown so wheel zoom counts as an
+  interaction), and it resumes on release. Dragging the timeline and autoplay
+  never pause it. It stops while the tab is hidden (`visibilitychange`) and the
+  loop is cancelled outright, restarting when the tab becomes visible again.
+  - **The meshes rotate, never the camera**: `getCameraPose`/`setCameraPose`/
+  `onPoseChange` and therefore the shareable `?cam=` parameter are untouched by
+  the spin (no URL churn, no desync of a restored pose).
+  - **Settings dialog** (`SettingsModal.svelte`, opened by the ⚙ button in the
+  HUD): timeline scale (k presets), ambient rotation, cloud layer. Keyboard
+  accessible — focus moves into the dialog on open and back to the trigger on
+  close, Tab stays inside, Escape closes it (and does not also collapse the
+  mobile sheet), a click outside closes it, and the event panel and slider are
+  `inert` while it is open. The dialog is deliberately light-dimmed and docked
+  below the HUD band on desktop so the globe stays visible while its own
+  settings change. On phones the event sheet collapses when it opens (the two
+  cannot share the screen) and the dialog is capped to the space above it.
+  - Play/pause and the autoplay speed deliberately stay in the HUD: time is the
+  main interaction and its controls belong on the timeline.
+
+### Changed
+
+- The k preset control and the ☁ cloud toggle left the HUD for the settings
+  dialog; their global CSS moved into the dialog's scoped styles.
+- The cloud layer toggle is now persisted (`epoch-earth.clouds`) — it used to
+  reset to "on" on every page load. Era gating (the GOE fade-in) still applies.
+- Opening the settings dialog counts as the first interaction, so the one-time
+  intro hint dismisses with it.
+- Review round 2 (fresh-eyes pass over the milestone diff): the visibility branch
+  always re-arms via `requestRender()` (a hide/show inside the interaction
+  cooldown can no longer strand the loop), Shift+Tab at the dialog's first
+  control wraps instead of escaping the focus trap, `inert` is spelled
+  `settingsOpen || undefined`, the dialog height is capped with a
+  `--dialog-v-gap` the backdrop publishes (HUD band + slider band on desktop,
+  sheet + slider band on mobile) so the dialog is never clipped and never
+  covers the timeline, and the file header documents the sanctioned
+  continuous-loop exception.
+- `GlobeScene` keeps the earth/cloud meshes as instance fields (they were
+  constructor locals) and its render pump now guards every re-arm: previously a
+  `requestAnimationFrame` scheduled from the controls' own `change` event could
+  be orphaned by the pump's own re-schedule, which — with a permanent loop —
+  stacked several render calls per frame after the first interaction. Verified
+  at one rAF callback per animation frame.
+
+### Tests
+
+- 14 → 16 test files, 87 → 98 tests: new `rotationSetting` (parse/persist,
+  device-class defaults, CSS-breakpoint media query, reduced-motion gating) and
+  `cloudSetting` (persisted on/off, corrupt-value and broken-storage fallbacks)
+  suites.
+- Visual/interaction verification via the `uitest` service (`m7-review`,
+  `m7-spin-gating2`, `m7-idle-tail`): rotation on/off/persisted across a
+  reload, paused while the pointer is held (0 rAF callbacks/1.5 s), resumed on
+  release (~34), idle loop again with rotation off, single rAF per frame,
+  reduced-motion defaults and dialog behaviour on desktop and 390 px mobile.
+  `docs/PERF-BASELINE.md` v0.3.0 section: +8 KB transfer, heap unchanged, no
+  FPS regression (23/24 desktop, 30 mobile).
+
 ## [0.2.0] - 2026-11-18
 
 ### Added
