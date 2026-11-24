@@ -117,50 +117,23 @@ body {
   cursor: pointer;
 }
 
-/* k setting (M6): segmented preset control, replaces the old ?k=4 link. */
-.k-group {
-  display: flex;
-  align-items: center;
-  gap: 0.15rem;
-}
-
-.k-opt {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.3rem 0.4rem;
-  background: rgba(11, 16, 26, 0.75);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  color: var(--muted);
-  font-size: 0.8rem;
-  cursor: pointer;
-}
-.k-opt:has(input:checked) {
-  color: var(--fg);
-  border-color: var(--accent);
-}
-.k-opt input {
-  margin: 0;
-  width: 0.8rem;
-  height: 0.8rem;
-  accent-color: var(--accent);
-}
-
-.cloud-toggle {
+/* Settings: the dialog trigger in the HUD; the k / rotation / clouds
+   controls themselves live in SettingsModal.svelte (M7), whose scoped styles
+   carry the segmented-control recipe. */
+.settings-open {
   background: rgba(11, 16, 26, 0.75);
   color: var(--muted);
   border: 1px solid var(--line);
   border-radius: 6px;
-  padding: 0.35rem 0.4rem;
+  padding: 0.35rem 0.55rem;
   font-size: 0.8rem;
   cursor: pointer;
 }
-.cloud-toggle[aria-pressed='true'] {
+.settings-open[aria-expanded='true'] {
   color: var(--fg);
   border-color: var(--accent);
 }
-.cloud-toggle:hover {
+.settings-open:hover {
   color: var(--accent);
 }
 
@@ -368,6 +341,21 @@ body {
   color: var(--accent);
 }
 
+/* Settings dialog (M7): a light dim over the stage so the globe stays
+   visible while its settings are changed. Desktop: docked to the left, below
+   the HUD band (the readout and the trigger stay visible); mobile: above the
+   bottom sheet. */
+.settings-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 10.5rem 1.2rem 1rem;
+  background: rgba(4, 9, 15, 0.45);
+}
+
 /* Narrow screens: the panel becomes an overlay bottom sheet on top of a
    full-height globe; the slider docks above the sheet. */
 
@@ -409,6 +397,12 @@ body {
   }
   .sheet-toggle {
     display: inline-block;
+  }
+  .settings-backdrop {
+    align-items: flex-end;
+    justify-content: center;
+    padding: 1rem;
+    padding-bottom: calc(var(--sheet) + 1rem);
   }
 }
 

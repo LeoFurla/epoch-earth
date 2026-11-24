@@ -122,6 +122,19 @@ const FRAG = /* glsl */ `
   }
 `
 
+/**
+ * Ambient rotation (M7): 1.5°/s → a full turn in ~4 minutes. Slow enough to
+ * read as ambient drift, fast enough to be visible while scrubbing time.
+ * The value is a design decision (concept §12 #2); the device-class default
+ * lives in src/state/rotationSetting.ts.
+ */
+const AMBIENT_SPIN_DEG_PER_SEC = 1.5
+/** Clouds drift slightly faster than the surface, so they are not locked to it. */
+const CLOUD_DRIFT_FACTOR = 1.3
+/** Pause window after an OrbitControls 'end' — covers wheel zoom (see 'end'). */
+const WHEEL_RESUME_DELAY_MS = 200
+const DEG = Math.PI / 180
+
 export class GlobeScene {
   private renderer: THREE.WebGLRenderer
   private scene: THREE.Scene
@@ -136,6 +149,16 @@ export class GlobeScene {
   private currentMa = 0
   private cloudUniforms!: Record<string, THREE.IUniform>
   private dayMap: THREE.Texture
+  // Meshes are instance fields so the ambient rotation can spin them (M7).
+  private earthMesh!: THREE.Mesh
+  private cloudMesh!: THREE.Mesh
+  // Ambient rotation state (M7).
+  private ambientOn = false
+  private userDragging = false
+  private pageHidden = document.hidden
+  // Timestamp of the last OrbitControls 'end' (see WHEEL_RESUME_DELAY).
+  private controlsEndedAt = 0
+  private lastFrameT = 0
 
   constructor(canvas: HTMLCanvasElement, textureUrl: string) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
@@ -174,11 +197,14 @@ export class GlobeScene {
       fragmentShader: FRAG
     })
     const earth = new THREE.Mesh(earthGeo, earthMat)
+    this.earthMesh = earth
     this.scene.add(earth)
 
-    // Clouds: transparent shell, static (rotating would force continuous
-    // rendering and break the render-on-demand policy). Gated by the era
-    // weight in setEra and by setCloudsEnabled (HUD toggle).
+    // Clouds: transparent shell, rotated together with the surface by the
+    // ambient spin (M7 sanctioned the continuous loop). Both the day texture
+    // (wrapS RepeatWrapping) and the FBM cloud noise (integer frequencies,
+    // domain-periodic) are seamless under a pure Y rotation. Gated by the era
+    // weight in setEra and by setCloudsEnabled (settings toggle).
     const cloudMat = new THREE.ShaderMaterial({
       uniforms: this.cloudUniforms,
       vertexShader: VERT,
@@ -187,6 +213,7 @@ export class GlobeScene {
       depthWrite: false
     })
     const clouds = new THREE.Mesh(new THREE.SphereGeometry(1.015, 64, 40), cloudMat)
+    this.cloudMesh = clouds
     this.scene.add(clouds)
 
     // Starfield: ~1500 points on a large sphere around the globe.
@@ -219,6 +246,22 @@ export class GlobeScene {
       this.requestRender()
       this.onPoseChange?.(this.getCameraPose())
     })
+    // Interaction-aware rotation (M7): only manual orbit/zoom pauses the spin
+    // and it resumes when the user releases. Timeline dragging and autoplay
+    // never touch this — they only call setEra().
+    // Wheel zoom dispatches start and end within the same event, so a short
+    // cooldown after 'end' is what makes a scroll-zoom pause the spin.
+    this.controls.addEventListener('start', () => {
+      this.userDragging = true
+    })
+    this.controls.addEventListener('end', () => {
+      this.userDragging = false
+      this.controlsEndedAt = performance.now()
+      this.requestRender() // resume the spin (or the damping tail)
+    })
+
+    // M7: the continuous loop runs only while the tab is visible.
+    document.addEventListener('visibilitychange', this.onVisibilityChange)
 
     this.resizeObserver = new ResizeObserver(() => this.onResize())
     this.resizeObserver.observe(canvas.parentElement ?? canvas)
@@ -241,10 +284,51 @@ export class GlobeScene {
     this.requestRender()
   }
 
-  /** HUD toggle: show or hide the cloud layer (era gating still applies). */
+  /** Settings toggle: show or hide the cloud layer (era gating still applies). */
   setCloudsEnabled(on: boolean): void {
     this.cloudsEnabled = on
     this.setEra(this.currentMa)
+  }
+
+  /**
+   * Ambient globe rotation (M7) — a user setting, independent of timeline
+   * autoplay and of the selected age. Rotates the earth and cloud meshes,
+   * never the camera: the camera pose (and with it the shareable ?cam= and
+   * the URL sync callback) is untouched.
+   */
+  setAmbientRotation(on: boolean): void {
+    this.ambientOn = on
+    this.requestRender()
+  }
+
+  /** True while the spin should run: setting on, no interaction, tab visible. */
+  private get spinning(): boolean {
+    return (
+      this.ambientOn &&
+      !this.userDragging &&
+      !this.pageHidden &&
+      performance.now() - this.controlsEndedAt > WHEEL_RESUME_DELAY_MS
+    )
+  }
+
+  private onVisibilityChange = (): void => {
+    if (this.disposed) return
+    this.pageHidden = document.hidden
+    if (this.pageHidden) {
+      // Stop the loop outright; a damping tail would only burn frames in a
+      // hidden tab (raf is throttled there anyway).
+      if (this.raf !== null) {
+        cancelAnimationFrame(this.raf)
+        this.raf = null
+      }
+      this.frames = 0
+      this.lastFrameT = 0
+    } else if (this.spinning) {
+      this.requestRender()
+    } else if (this.raf === null) {
+      // Draw one frame so the visible canvas is current again.
+      this.raf = requestAnimationFrame((t) => this.pump(t))
+    }
   }
 
   /**
@@ -276,17 +360,32 @@ export class GlobeScene {
     if (this.disposed) return
     // Damping needs a short tail of frames after interaction.
     this.frames = Math.max(this.frames, 30)
-    if (this.raf === null) this.raf = requestAnimationFrame(() => this.pump())
+    if (this.raf === null) this.raf = requestAnimationFrame((t) => this.pump(t))
   }
 
-  private pump(): void {
+  /**
+   * The single render loop (render-on-demand plus the one sanctioned
+   * exception: the ambient spin keeps re-arming itself while it should run,
+   * so there is never a second raf loop competing for the renderer).
+   */
+  private pump(t: number): void {
     this.raf = null
     if (this.disposed) return
+    if (this.spinning) {
+      const dt = this.lastFrameT === 0 ? 0 : Math.min((t - this.lastFrameT) / 1000, 0.1)
+      const angle = AMBIENT_SPIN_DEG_PER_SEC * DEG * dt
+      this.earthMesh.rotation.y += angle
+      this.cloudMesh.rotation.y += angle * CLOUD_DRIFT_FACTOR
+    }
+    this.lastFrameT = this.spinning ? t : 0
     this.controls.update()
     this.renderer.render(this.scene, this.camera)
-    if (this.frames > 0) {
-      this.frames--
-      this.raf = requestAnimationFrame(() => this.pump())
+    if (this.frames > 0) this.frames--
+    // Re-arm guard: controls.update() can dispatch 'change' → requestRender()
+    // has already scheduled the next pump here; scheduling again would orphan
+    // this.raf and permanently stack multiple pumps per frame (M7 review).
+    if (this.raf === null && (this.frames > 0 || this.spinning)) {
+      this.raf = requestAnimationFrame((t) => this.pump(t))
     }
   }
 
@@ -304,6 +403,7 @@ export class GlobeScene {
   dispose(): void {
     this.disposed = true
     if (this.raf !== null) cancelAnimationFrame(this.raf)
+    document.removeEventListener('visibilitychange', this.onVisibilityChange)
     this.resizeObserver.disconnect()
     this.controls.dispose()
     this.scene.traverse((obj) => {
