@@ -367,7 +367,7 @@
       </div>
     </header>
 
-    <div class="slider-bar" inert={settingsOpen}>
+    <div class="slider-bar" inert={settingsOpen || undefined}>
       <div class="ticks" aria-hidden="true">
         {#each ticks as t (t.label)}
           <span class="tick" style="left: {t.pos * 100}%; height: {t.h}px; background: {t.color}" title={t.label}></span>
@@ -418,7 +418,7 @@
     {/if}
   </div>
 
-  <aside class="panel" aria-label="Events" inert={settingsOpen}>
+  <aside class="panel" aria-label="Events" inert={settingsOpen || undefined}>
     <h2 class="panel-head">
       Events
       <button

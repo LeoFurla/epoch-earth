@@ -343,21 +343,26 @@ body {
 
 /* Settings dialog (M7): a light dim over the stage so the globe stays
    visible while its settings are changed. Desktop: docked to the left, below
-   the HUD band (the readout and the trigger stay visible); mobile: above the
-   bottom sheet. */
+   the HUD band and above the slider band (the timeline and the ⚙ trigger stay
+   visible — k remaps the slider, so seeing it update matters); mobile: above
+   the bottom sheet. --dialog-v-gap tells the dialog how much vertical space
+   the backdrop gives away, so it is never clipped and never covers the slider. */
 .settings-backdrop {
+  --dialog-v-gap: 16.5rem; /* 11rem HUD band + 5.5rem slider band */
   position: absolute;
   inset: 0;
   z-index: 3;
   display: flex;
   align-items: flex-start;
   justify-content: flex-start;
-  padding: 10.5rem 1.2rem 1rem;
+  padding: 11rem 1.2rem 5.5rem; /* slider bar sits in the bottom band */
   background: rgba(4, 9, 15, 0.45);
 }
 
 /* Narrow screens: the panel becomes an overlay bottom sheet on top of a
-   full-height globe; the slider docks above the sheet. */
+   full-height globe; the slider docks above the sheet. The 720px breakpoint
+   must stay in sync with MOBILE_BREAKPOINT in src/state/rotationSetting.ts —
+   it is also the media query behind the ambient-rotation mobile default. */
 
 @media (max-width: 720px) {
   .app {
@@ -399,10 +404,12 @@ body {
     display: inline-block;
   }
   .settings-backdrop {
+    /* 1rem top + the sheet + the slider band that docks above the sheet. */
+    --dialog-v-gap: calc(var(--sheet) + 6.5rem);
     align-items: flex-end;
     justify-content: center;
     padding: 1rem;
-    padding-bottom: calc(var(--sheet) + 1rem);
+    padding-bottom: calc(var(--sheet) + 5.5rem);
   }
 }
 

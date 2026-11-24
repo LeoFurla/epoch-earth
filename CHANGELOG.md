@@ -47,6 +47,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reset to "on" on every page load. Era gating (the GOE fade-in) still applies.
 - Opening the settings dialog counts as the first interaction, so the one-time
   intro hint dismisses with it.
+- Review round 2 (fresh-eyes pass over the milestone diff): the visibility branch
+  always re-arms via `requestRender()` (a hide/show inside the interaction
+  cooldown can no longer strand the loop), Shift+Tab at the dialog's first
+  control wraps instead of escaping the focus trap, `inert` is spelled
+  `settingsOpen || undefined`, the dialog height is capped with a
+  `--dialog-v-gap` the backdrop publishes (HUD band + slider band on desktop,
+  sheet + slider band on mobile) so the dialog is never clipped and never
+  covers the timeline, and the file header documents the sanctioned
+  continuous-loop exception.
 - `GlobeScene` keeps the earth/cloud meshes as instance fields (they were
   constructor locals) and its render pump now guards every re-arm: previously a
   `requestAnimationFrame` scheduled from the controls' own `change` event could

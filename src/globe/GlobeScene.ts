@@ -3,8 +3,11 @@
  * (pan/orbit, clamped zoom, no deep zoom). Plain Three.js.
  *
  * Rendering policy: render on demand — only draw while controls move
- * (including damping tail), while time plays, or after a resize.
- * devicePixelRatio capped at 2.
+ * (including the damping tail), while time plays, or after a resize. The one
+ * sanctioned exception is the ambient rotation (M7, setAmbientRotation): while
+ * the setting is on, the tab is visible and the user is not orbiting, the
+ * single pump loop keeps re-arming itself to spin the meshes. See the pump
+ * re-arm guard. devicePixelRatio capped at 2.
  */
 
 import * as THREE from 'three'
@@ -311,6 +314,12 @@ export class GlobeScene {
     )
   }
 
+  /**
+   * Visibility gate (M7): the continuous loop stops while the tab is hidden.
+   * On the way back the loop is re-armed with the normal 30-frame tail — that
+   * tail always outlives the 200 ms interaction cooldown, so a hide/show that
+   * happens while the cooldown is still running can never strand the loop.
+   */
   private onVisibilityChange = (): void => {
     if (this.disposed) return
     this.pageHidden = document.hidden
@@ -323,11 +332,8 @@ export class GlobeScene {
       }
       this.frames = 0
       this.lastFrameT = 0
-    } else if (this.spinning) {
+    } else {
       this.requestRender()
-    } else if (this.raf === null) {
-      // Draw one frame so the visible canvas is current again.
-      this.raf = requestAnimationFrame((t) => this.pump(t))
     }
   }
 

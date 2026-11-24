@@ -40,7 +40,9 @@
     const last = items[items.length - 1]
     const active = document.activeElement
     const outside = !dialogEl.contains(active)
-    if (e.shiftKey && (active === last || outside)) {
+    if (e.shiftKey && (active === first || active === last || outside)) {
+      // Shift+Tab from the first control (or focus sitting outside) → wrap to
+      // the last one; otherwise the browser would leave the dialog.
       e.preventDefault()
       last.focus()
     } else if (!e.shiftKey && (active === last || outside)) {
@@ -119,9 +121,10 @@
 <style>
   .settings-dialog {
     width: min(30rem, calc(100% - 2rem));
-    /* Desktop: capped by 70dvh/34rem. Mobile: also capped by the space left
-       above the bottom sheet (--sheet is 0 outside the mobile layout). */
-    max-height: min(70dvh, 34rem, calc(100dvh - var(--sheet, 0rem) - 3.5rem));
+    /* Capped to the space the backdrop leaves free: --dialog-v-gap is set on
+       the backdrop (desktop: the HUD band + padding; mobile: the bottom sheet
+       + padding), so the dialog can never be clipped or cover the slider. */
+    max-height: calc(100dvh - var(--dialog-v-gap, 3.5rem));
     overflow-y: auto;
     background: rgba(11, 16, 26, 0.97);
     border: 1px solid var(--line);
