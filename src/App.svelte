@@ -13,6 +13,7 @@
     type DeviceEnv
   } from './state/rotationSetting'
   import { loadStoredClouds, saveStoredClouds } from './state/cloudSetting'
+  import { initialPaleo, saveStoredPaleo } from './state/paleoSetting'
   import { parseShare, encodeShare } from './share/url'
   import { selectVisible, emptyState, MIN_DISPLAY_MS, type PanelState } from './panel/visibleEvents'
   import type { EpochEvent } from './data/events'
@@ -21,8 +22,9 @@
   import SubmitForm from './components/SubmitForm.svelte'
   import SettingsModal from './components/SettingsModal.svelte'
   import textureUrl from './assets/earth-daymap.webp'
-  import { PALEO_ASSETS, paleoCredit } from './paleo/manifest'
-  import { coverageNote, selectFrame } from './paleo/select'
+  import { PALEO_ASSETS, coverageHoleNote, coverageSummary, paleoCredit } from './paleo/manifest'
+  import { GENERATED_KEYFRAMES } from './paleo/keyframes.generated'
+  import { coverageNote, paleoVisualState } from './paleo/select'
 
   const PRESENT_YEAR = new Date().getFullYear()
 
@@ -60,11 +62,13 @@
   let cloudsOn = $state(loadStoredClouds()) // persisted since it moved to the settings modal
   let settingsOpen = $state(false) // settings dialog (M7)
   let sheetExpanded = $state(false) // mobile bottom sheet, expanded?
-  // M8 prototype flag: ?paleo=1 swaps in baked paleogeography keyframes.
-  // It is a dev flag — off unless the URL asks for it, and it is not a
-  // setting the user is meant to discover.
-  const paleoDev = shared.paleo
-  let paleoFocussed = false // the camera nudge happens once per page load
+  // V2.0a: ancient geography is a user setting (localStorage, default on),
+  // pinned for this load by a valid ?paleo= in a shared link — replacing the
+  // M8 dev flag. ?paleo=1 links keep working verbatim.
+  let paleoOn = $state(initialPaleo(location.search))
+  // True once the camera has been moved by the user or restored from a shared
+  // ?cam= — after that the keyframe focus nudge never re-points the camera.
+  let cameraUserOwned = shared.cam !== null
 
   const INTRO_KEY = 'epoch-earth.intro-seen'
   function initialIntroSeen(): boolean {
@@ -88,11 +92,27 @@
   let canvasEl: HTMLCanvasElement
   let sheetToggleEl: HTMLButtonElement
   let settingsButtonEl: HTMLButtonElement
+  let appEl: HTMLDivElement
+  let hudEl: HTMLElement
   let globe: GlobeScene | null = null
   let rafId: number | null = null
   let lastT = 0
   let staleTimer: number | null = null
   let urlTimer: number | null = null
+  let hudObserver: ResizeObserver | null = null
+
+  /**
+   * The settings dialog docks below the HUD band (desktop) and the HUD band's
+   * height is content-dependent — the readout, the era line and the V2.0a
+   * reconstruction credit (which wraps on narrow widths). Publish the measured
+   * band as --hud-band so the dialog's padding/height cap can never overlap the
+   * HUD, whatever the current line count is (V2.0a; the old 11rem constant was
+   * a guess that the credit line outgrew).
+   */
+  function publishHudBand(): void {
+    if (!hudEl || !appEl) return
+    appEl.style.setProperty('--hud-band', `${hudEl.offsetHeight}px`)
+  }
 
   let ageMa = $derived(maFromSlider(s, k))
   let readout = $derived(formatAge(ageMa, PRESENT_YEAR))
@@ -269,7 +289,9 @@
       ma: maFromSlider(s, k),
       k,
       cam: globe.getCameraPose(),
-      eventId: selectedId
+      eventId: selectedId,
+      // V2.0a: the link pins the ancient-geography state, on or off.
+      paleo: paleoOn
     })
     history.replaceState(null, '', `?${q}`)
   }
@@ -317,19 +339,44 @@
   }
 
   /**
-   * M8 prototype (dev flag): show a baked reconstruction when the manifest
-   * covers this age, and an explicit "no reconstruction" globe when it does
-   * not — never a silent fall back to modern geography (concept §5).
+   * Which of the V2.0a three cases the current age falls in, decided against
+   * the full generated plan (see src/paleo/select.ts paleoVisualState): a
+   * planned frame whose baked texture is missing is a failure and renders the
+   * explicit blank globe; an age outside the claimed range is a documented gap
+   * and renders the modern map, labelled as such.
    */
+  let paleoCase = $derived.by(() =>
+    paleoOn ? paleoVisualState(GENERATED_KEYFRAMES, PALEO_ASSETS, ageMa) : null
+  )
+
+  /**
+   * Show the selected keyframe (V2.0a). Runs on every age sample (slider,
+   * autoplay, k change), so the camera focus nudge is gated on the frame
+   * *identity*: re-pointing on every sample would reset earthMesh.rotation.y
+   * ~60×/s and cancel the ambient spin (M7), which accumulates in the very
+   * same property. The nudge also never fights the user — it stops entirely
+   * once the camera has been moved or a ?cam= was restored.
+   */
+  let nudgedFrameId: string | null = null
   function applyPaleo(ma: number): void {
-    if (!paleoDev) return
-    const asset = selectFrame(PALEO_ASSETS, ma)
-    globe?.setPaleoFrame(asset === null ? null : asset.assetUrl, asset === null)
-    // Point the camera at the interesting side of the reconstruction once, on
-    // first load only — after that the user owns the view (and the spin).
-    if (asset && !paleoFocussed && asset.focusLon !== undefined) {
-      paleoFocussed = true
-      globe?.focusLongitude(asset.focusLon)
+    const cs = paleoOn ? paleoVisualState(GENERATED_KEYFRAMES, PALEO_ASSETS, ma) : null
+    if (cs === null || cs.kind === 'gap') {
+      // Setting off, or outside the coverage: modern geography, era-shaded,
+      // labelled as illustrative (the HUD carries the line).
+      globe?.setPaleoFrame(null, false)
+      nudgedFrameId = null // re-entering a frame later re-points the camera
+      return
+    }
+    if (cs.kind === 'failed') {
+      // Planned frame with no texture on disk — bake/asset failure.
+      globe?.setPaleoFrame(null, true)
+      nudgedFrameId = null
+      return
+    }
+    globe?.setPaleoFrame(cs.asset.assetUrl, false)
+    if (cs.asset.focusLon !== undefined && !cameraUserOwned && nudgedFrameId !== cs.asset.id) {
+      nudgedFrameId = cs.asset.id
+      globe?.focusLongitude(cs.asset.focusLon)
     }
   }
 
@@ -340,26 +387,49 @@
    * it is used on.
    */
   let paleoStatus = $derived.by(() => {
-    if (!paleoDev) return { line: '', sourceUrl: '', citation: '' }
-    const asset = selectFrame(PALEO_ASSETS, ageMa)
-    if (asset !== null) {
+    const cs = paleoCase
+    if (cs === null) return null
+    if (cs.kind === 'frame') {
       return {
-        line: `${paleoCredit(asset)} · ${asset.license}`,
-        sourceUrl: asset.sourceUrl,
-        citation: asset.citation
+        live: false,
+        line: `${paleoCredit(cs.asset)} · ${cs.asset.license}`,
+        sourceUrl: cs.asset.sourceUrl,
+        citation: cs.asset.citation
       }
     }
-    const note = coverageNote(PALEO_ASSETS, ageMa)
+    if (cs.kind === 'failed') {
+      return { live: true, line: 'No reconstruction for this age', sourceUrl: '', citation: '' }
+    }
+    // Documented gap: name a coverage hole inside the claimed range if a
+    // future re-bake ever leaves one, otherwise the range wording.
+    const reason = coverageHoleNote(GENERATED_KEYFRAMES, ageMa) ?? coverageNote(GENERATED_KEYFRAMES, ageMa)
     return {
-      line: `No reconstruction for this age${note ? ` — ${note}` : ''}`,
+      live: true,
+      line: `No reconstruction for this age${reason ? ` — ${reason}` : ''}`,
       sourceUrl: '',
       citation: ''
     }
   })
 
+  function setPaleo(on: boolean) {
+    paleoOn = on
+    saveStoredPaleo(on)
+    applyPaleo(ageMa)
+    scheduleUrl()
+  }
+
   onMount(() => {
+    publishHudBand()
+    hudObserver = new ResizeObserver(publishHudBand)
+    if (hudEl) hudObserver.observe(hudEl)
     globe = new GlobeScene(canvasEl, textureUrl)
-    globe.onPoseChange = () => scheduleUrl()
+    globe.onPoseChange = () => {
+      // M6: sync the shareable URL while the user orbits. V2.0a: any pose
+      // change during the session means the user moved the camera — the keyframe
+      // focus nudge stops re-pointing it.
+      cameraUserOwned = true
+      scheduleUrl()
+    }
     if (shared.cam !== null) globe.setCameraPose(shared.cam)
     globe.setEra(maFromSlider(s, k))
     applyPaleo(maFromSlider(s, k))
@@ -370,6 +440,8 @@
     void loadEvents()
   })
   onDestroy(() => {
+    hudObserver?.disconnect()
+    hudObserver = null
     window.removeEventListener('keydown', onGlobalKeydown)
     rmQuery.removeEventListener('change', onReducedMotionChange)
     if (rafId !== null) cancelAnimationFrame(rafId)
@@ -387,16 +459,21 @@
   }
 </script>
 
-<div class="app" class:app-expanded={sheetExpanded}>
+<div class="app" class:app-expanded={sheetExpanded} bind:this={appEl}>
   <div class="stage">
     <canvas class="globe-canvas" bind:this={canvasEl} onpointerdown={dismissIntro}></canvas>
 
-    <header class="hud">
+    <header class="hud" bind:this={hudEl}>
       <div class="readout" aria-label="Current age">{readout}</div>
       <div class="era-line" aria-label="Geologic interval">{eraText}</div>
-      {#if paleoDev}
-        <!-- The "modern geography" pill would contradict the credit line. -->
-        <div class="paleo-note" role="status">
+      {#if paleoStatus}
+        <!-- While a keyframe is on screen this replaces the "modern geography"
+             pill, which would contradict the credit line. In the documented
+             gap band the honest line and the pill show together. The credit
+             line is not a live region (it would re-announce at every keyframe
+             boundary during a scrub or autoplay); the "no reconstruction"
+             states are. -->
+        <div class="paleo-note" role={paleoStatus.live ? 'status' : undefined}>
           {paleoStatus.line}
           {#if paleoStatus.sourceUrl !== ''}
             <a class="paleo-src" href={paleoStatus.sourceUrl} rel="noopener noreferrer" title={paleoStatus.citation}>
@@ -404,6 +481,9 @@
             </a>
           {/if}
         </div>
+        {#if paleoCase !== null && paleoCase.kind === 'gap'}
+          <div class="illus">Modern geography — illustrative</div>
+        {/if}
       {:else}
         <div class="illus">Modern geography — illustrative</div>
       {/if}
@@ -473,9 +553,11 @@
           rotationOn={effectiveRotation}
           rotationAdjustable={isRotationAdjustable(deviceEnv())}
           {cloudsOn}
+          {paleoOn}
           setK={setK}
           setRotation={setRotation}
           setClouds={setClouds}
+          setPaleo={setPaleo}
           onClose={closeSettings}
         />
       </div>

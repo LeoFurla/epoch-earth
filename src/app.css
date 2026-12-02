@@ -52,7 +52,7 @@ body {
 
 .hud {
   position: absolute;
-  top: 1rem;
+  top: var(--hud-top, 1rem);
   left: 1rem;
   display: flex;
   flex-direction: column;
@@ -370,16 +370,22 @@ body {
    the HUD band and above the slider band (the timeline and the ⚙ trigger stay
    visible — k remaps the slider, so seeing it update matters); mobile: above
    the bottom sheet. --dialog-v-gap tells the dialog how much vertical space
-   the backdrop gives away, so it is never clipped and never covers the slider. */
+   the backdrop gives away, so it is never clipped and never covers the slider.
+
+   V2.0a: the desktop HUD band is measured (--hud-band, published by App.svelte
+   from the .hud element) instead of the old 11rem constant — the band is
+   content-dependent (readout + era line + the reconstruction credit, which
+   wraps on narrow widths) and the constant let the dialog overlap the HUD. */
 .settings-backdrop {
-  --dialog-v-gap: 16.5rem; /* 11rem HUD band + 5.5rem slider band */
+  --dialog-top-clear: calc(var(--hud-top, 1rem) + var(--hud-band, 10.5rem) + 0.6rem); /* HUD top inset + measured band + breathing room */
+  --dialog-v-gap: calc(var(--dialog-top-clear) + 5.5rem);
   position: absolute;
   inset: 0;
   z-index: 3;
   display: flex;
   align-items: flex-start;
   justify-content: flex-start;
-  padding: 11rem 1.2rem 5.5rem; /* slider bar sits in the bottom band */
+  padding: var(--dialog-top-clear) 1.2rem 5.5rem; /* slider bar sits in the bottom band */
   background: rgba(4, 9, 15, 0.45);
 }
 
@@ -428,7 +434,9 @@ body {
     display: inline-block;
   }
   .settings-backdrop {
-    /* 1rem top + the sheet + the slider band that docks above the sheet. */
+    /* 1rem top + the sheet + the slider band that docks above the sheet.
+       On phones the modal intentionally covers the HUD (a settings sheet over
+       the header is normal); what it must never cover is the slider. */
     --dialog-v-gap: calc(var(--sheet) + 6.5rem);
     align-items: flex-end;
     justify-content: center;

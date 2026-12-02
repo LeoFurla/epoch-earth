@@ -1,11 +1,16 @@
 /**
- * Keyframe selection (M8 prototype, concept §5/§7.5).
+ * Keyframe selection (M8, concept §5/§7.5; V2.0a rules).
  *
  * Snapshot keyframes are the V2.0 default: an age picks the reconstruction
- * whose [toMa, fromMa] span covers it, and ages with no coverage get an
- * explicit "no reconstruction" state — never a silent fall back to modern
- * geography. No crossfade between two keyframes: that is how a globe ends up
- * showing two continents at once.
+ * whose [toMa, fromMa] span covers it. What an uncovered age shows is decided
+ * by the caller (App.svelte) against the three-case rule:
+ *   • inside the coverage, texture present → the keyframe
+ *   • inside the coverage, texture missing → an explicit blank globe (a
+ *     bake/asset failure must look like a failure)
+ *   • outside the claimed range → the modern map, labelled illustrative with
+ *     the coverage note (a documented gap, stated out loud)
+ * No crossfade between two keyframes: that is how a globe ends up showing two
+ * continents at once.
  */
 
 export interface PaleoSpan {
@@ -43,4 +48,34 @@ export function coverageNote<T extends PaleoSpan>(frames: T[], ma: number): stri
   const youngest = Math.min(...frames.map((f) => f.toMa))
   if (ma > oldest) return `Reconstructions exist back to ~${Math.round(oldest)} Ma`
   return `Reconstructions exist down to ~${Math.round(youngest)} Ma`
+}
+
+/**
+ * The V2.0 three-case rule, as data (V2.0a). Keeping it here rather than
+ * inline in the component is what makes it testable — the shipped set only
+ * ever produces `frame` and `gap`, so the `failed` case needs a synthetic
+ * plan/asset mismatch to be exercised at all.
+ */
+export type PaleoVisualState<TSpan extends PaleoSpan, TAsset extends PaleoSpan> =
+  | { kind: 'frame'; asset: TAsset }
+  /** Planned at this age, but its baked texture did not resolve. */
+  | { kind: 'failed'; span: TSpan }
+  /** Outside the claimed range: a documented gap, not a failure. */
+  | { kind: 'gap' }
+
+/**
+ * Which of the three cases an age falls in. Selection runs against the full
+ * plan (`keyframes.generated.ts`), while the assets are the entries whose
+ * texture actually resolved: a planned frame with no asset is `failed`, never
+ * a silent fall back to modern geography.
+ */
+export function paleoVisualState<TSpan extends PaleoSpan, TAsset extends PaleoSpan>(
+  plan: TSpan[],
+  assets: TAsset[],
+  ma: number
+): PaleoVisualState<TSpan, TAsset> {
+  const span = selectFrame(plan, ma)
+  if (span === null) return { kind: 'gap' }
+  const asset = assets.find((a) => a.id === span.id)
+  return asset !== undefined ? { kind: 'frame', asset } : { kind: 'failed', span }
 }

@@ -11,6 +11,7 @@
 
 import { T0_MA, type ScaleK } from '../time/mapping'
 import { parseK } from '../state/kSetting'
+import { parsePaleo } from '../state/paleoSetting'
 
 export interface CameraPose {
   x: number
@@ -23,7 +24,11 @@ export interface ShareState {
   k: ScaleK
   cam: CameraPose
   eventId: string | null
-  /** Written only when on, so normal links keep their old shape. */
+  /**
+   * V2.0a: a shared link *pins* the ancient-geography state for that load —
+   * written as 1 or 0 whenever it is known, so a toggled-off view is also
+   * shareable. Absent (undefined) writes nothing, keeping old links' shape.
+   */
   paleo?: boolean
 }
 
@@ -32,8 +37,12 @@ export interface ParsedShare {
   k: ScaleK | null
   cam: CameraPose | null
   eventId: string | null
-  /** M8 prototype: ?paleo=1 turns on the paleogeography keyframes. */
-  paleo: boolean
+  /**
+   * ?paleo=1|0 pins ancient geography for this load (V2.0a). null = the
+   * param is absent or malformed → the resolved setting applies. Old
+   * `?paleo=1` links keep working verbatim.
+   */
+  paleo: boolean | null
 }
 
 // Must match the OrbitControls zoom clamps in GlobeScene.
@@ -80,7 +89,7 @@ export function parseShare(search: URLSearchParams | string): ParsedShare {
     k: parseK(p.get('k')),
     cam: camFromToken(p.get('cam')),
     eventId: eventFromToken(p.get('ev')),
-    paleo: p.get('paleo') === '1'
+    paleo: parsePaleo(p.get('paleo'))
   }
 }
 
@@ -91,5 +100,6 @@ export function encodeShare(st: ShareState): string {
   p.set('cam', `${round3(st.cam.x)},${round3(st.cam.y)},${round3(st.cam.z)}`)
   if (st.eventId !== null) p.set('ev', st.eventId)
   if (st.paleo === true) p.set('paleo', '1')
+  else if (st.paleo === false) p.set('paleo', '0')
   return p.toString()
 }

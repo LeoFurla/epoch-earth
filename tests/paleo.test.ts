@@ -12,8 +12,8 @@
  */
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { coverageNote, selectFrame, type PaleoSpan } from '../src/paleo/select.ts'
-import { PALEO_ASSETS, PALEO_BANDS, paleoCredit } from '../src/paleo/manifest.ts'
+import { coverageNote, paleoVisualState, selectFrame, type PaleoSpan } from '../src/paleo/select.ts'
+import { PALEO_ASSETS, PALEO_BANDS, coverageHoleNote, coverageSummary, paleoCredit } from '../src/paleo/manifest.ts'
 import { GENERATED_KEYFRAMES } from '../src/paleo/keyframes.generated.ts'
 import { generatedTableHeader, keyframeId, KEYFRAME_FIELDS, planKeyframes } from '../tools/paleo-keyframe-plan.ts'
 
@@ -169,6 +169,73 @@ describe('shipped keyframe set', () => {
     for (const a of PALEO_ASSETS) {
       expect(a.citation).toContain('10.1016/j.gsf.2024.101922')
       expect(a.citation).toContain('zenodo.13628813')
+    }
+  })
+})
+
+describe('the three-case rule (V2.0a)', () => {
+  const plan = GENERATED_KEYFRAMES
+
+  it('a covered age with a resolved texture is a frame', () => {
+    const cs = paleoVisualState(plan, PALEO_ASSETS, 300)
+    expect(cs.kind).toBe('frame')
+    if (cs.kind === 'frame') expect(cs.asset.id).toBe('coastlines-299ma-cao2024')
+  })
+
+  it('an age outside the claimed range is a documented gap, not a failure', () => {
+    expect(paleoVisualState(plan, PALEO_ASSETS, 1801).kind).toBe('gap')
+    expect(paleoVisualState(plan, PALEO_ASSETS, 4540).kind).toBe('gap')
+  })
+
+  it('a planned frame whose asset did not resolve is a failure, never a silent modern fallback', () => {
+    // The shipped set resolves every texture, so simulate the manifest filter
+    // dropping one frame: the age must report `failed`, not `gap`.
+    const assets = PALEO_ASSETS.filter((a) => a.id !== 'coastlines-299ma-cao2024')
+    const cs = paleoVisualState(plan, assets, 300)
+    expect(cs.kind).toBe('failed')
+    if (cs.kind === 'failed') expect(cs.span.id).toBe('coastlines-299ma-cao2024')
+    // Every planned age must fail, not fall through to modern geography.
+    for (const g of plan) {
+      const missing = PALEO_ASSETS.filter((a) => a.id !== g.id)
+      expect(paleoVisualState(plan, missing, g.ma).kind, `frame ${g.id}`).toBe('failed')
+    }
+  })
+
+  it('a hole inside the claimed range is named as a hole', () => {
+    // Synthetic plan with a gap at 280 Ma — what a future re-bake could leave.
+    const young = { ...PALEO_ASSETS.find((a) => a.ma === 145)!, fromMa: 200, toMa: 100 }
+    const old = { ...PALEO_ASSETS.find((a) => a.ma === 300)!, fromMa: 400, toMa: 350 }
+    expect(paleoVisualState([old, young], [old, young], 280).kind).toBe('gap')
+    expect(coverageHoleNote([old, young], 280)).toBe('gap between the reconstructions at ~350 Ma and ~200 Ma')
+  })
+})
+
+describe('coverage wording (V2.0a)', () => {
+  it('summarises the shipped set for the settings dialog', () => {
+    const sum = coverageSummary(PALEO_ASSETS)!
+    expect(sum.oldestMa).toBe(1800)
+    expect(sum.youngestMa).toBe(0)
+    expect(sum.model).toBe('CAO2024')
+    expect(sum.license).toBe('CC BY 4.0')
+    expect(sum.hudText).toBe('~1800 Ma → today · CAO2024 · CC BY 4.0')
+  })
+
+  it('is null on an empty set (the dialog says so instead of claiming coverage)', () => {
+    expect(coverageSummary([])).toBeNull()
+  })
+
+  it('names a coverage hole inside the claimed range, if one ever appears', () => {
+    const young = { ...PALEO_ASSETS.find((a) => a.ma === 145)!, fromMa: 200, toMa: 100 }
+    const old = { ...PALEO_ASSETS.find((a) => a.ma === 300)!, fromMa: 400, toMa: 350 }
+    // 350–200 Ma uncovered: the note names both flanking reconstructions.
+    const note = coverageHoleNote([young, old], 280)
+    expect(note).toBe('gap between the reconstructions at ~350 Ma and ~200 Ma')
+    // Ages outside both spans are not a hole — they are simply uncovered.
+    expect(coverageHoleNote([young, old], 500)).toBeNull()
+    expect(coverageHoleNote([young, old], 50)).toBeNull()
+    // The shipped contiguous set has no hole anywhere in its range.
+    for (const ma of [1800, 1000, 560, 540, 300, 66, 1, 0]) {
+      expect(coverageHoleNote(PALEO_ASSETS, ma), `age ${ma}`).toBeNull()
     }
   })
 })

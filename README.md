@@ -56,7 +56,8 @@ needed after frontend changes.
   (eons/eras/periods/epochs incl. CGMW boundary colors, in
   `src/data/divisions.ts`). Glaciation intervals per the ICS 2023-09
   timescale (Huronian, Sturtian, Marinoan, Quaternary).
-- Palaeogeography keyframes (`?paleo=1`): **CAO2024** full-plate model — Cao,
+- Palaeogeography keyframes (the **Ancient geography** setting, `?paleo=1|0`):
+  **CAO2024** full-plate model — Cao,
   Collins, Pisarevsky, Flament, Li, Hasterok & Müller (2024), "Earth's tectonic
   and plate boundary evolution over 1.8 billion years", *Geoscience Frontiers*
   15:101922,
@@ -72,13 +73,25 @@ needed after frontend changes.
 - **8100** — single `app` container (API + static)
 - `epoch-earth_db` — named SQLite volume (wired up in M3)
 
-## Dev flag: paleogeography keyframes (`?paleo=1`)
+## Ancient geography (paleogeography keyframes)
 
-M8 asset pipeline, off unless the URL asks for it:
+A user setting — Settings → **Ancient geography**, default **on**, persisted in
+localStorage (`epoch-earth.paleo`), and pinned by a shared link (`?paleo=1` /
+`?paleo=0`; the link's value wins for that load, `?paleo=1` links from M8 keep
+working verbatim):
 
-    ?ma=300&k=3&paleo=1     # Pangaea merged (CAO2024 coastlines, CC BY 4.0)
-    ?ma=1000&k=3&paleo=1    # Rodinia-era crust blocks (labelled: crust, not coastlines)
-    ?ma=2500&k=3&paleo=1    # outside coverage -> explicit "no reconstruction" globe
+    ?ma=300&k=3              # Pangaea merged (CAO2024 coastlines, CC BY 4.0)
+    ?ma=1000&k=3             # Rodinia-era crust blocks (labelled: crust, not coastlines)
+    ?ma=2500&k=3             # outside coverage -> modern map, labelled illustrative
+    ?ma=300&k=3&paleo=0      # modern daymap at every age
+
+What the globe shows, by age (the rule the HUD states out loud):
+
+| Age | Ancient geography on |
+|---|---|
+| inside a keyframe span | the baked frame + a credit line (what it is, which age, source, license); clouds hidden while it is on screen (the stored cloud setting is untouched) |
+| 4540–1800 Ma (no reconstruction exists) | the modern map with the era shading, labelled "No reconstruction for this age … Modern geography — illustrative" |
+| inside coverage but the baked texture is missing | an explicit blank globe — an asset failure must look like a failure |
 
 **42 baked keyframes from one plate model, CAO2024** (Cao et al. 2024, Gondwana
 Research; CC BY 4.0), covering **1800–0 Ma with no gaps**:
@@ -92,7 +105,9 @@ Keyframe ages are ICS boundaries plus a few event anchors (Pangaea assembly and
 breakup, South Atlantic rifting, Rodinia, the Snowball boundaries, Deccan); each
 frame's span runs to the midpoint with its neighbours, so the coverage is
 contiguous, never overlapping, and **never crossfaded** — an age outside the
-coverage renders a blank globe with its clouds off rather than modern geography.
+coverage says so and shows the labelled modern map rather than pretending to be
+ancient geography. Coastline-only frames overstate dry land (no sea level: 33.6 %
+at 66 Ma), which the settings note states.
 The manifest (`src/paleo/manifest.ts`) carries per-age span, source, citation,
 license, confidence and limitations; selection is `src/paleo/select.ts`; the
 measured per-frame table (age span, land fraction, focus longitude, byte counts)
