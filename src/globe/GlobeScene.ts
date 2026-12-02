@@ -12,7 +12,8 @@
 
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { eraState, atmoColor, ATMO_STRENGTH } from './era'
+import { eraState, atmoColor, oceanColor, ATMO_STRENGTH } from './era'
+import { landMaskFor } from './landMask'
 
 const VERT = /* glsl */ `
   varying vec3 vNormal;
@@ -82,6 +83,8 @@ const FRAG = /* glsl */ `
   uniform vec3 uAtmoColor;
   uniform float uAtmoStrength;
   uniform float uNoData; // 1 = a keyframe was selected but its texture is missing (asset failure)
+  uniform float uLand; // 0 = illustrative ocean world: the daymap's continents are not drawn
+  uniform vec3 uOcean; // era sea palette, used when uLand = 0
   varying vec3 vNormal;
   varying vec3 vWorldPos;
   varying vec2 vUv;
@@ -93,8 +96,22 @@ const FRAG = /* glsl */ `
 
     vec3 day = texture2D(uDay, vUv).rgb;
 
-    // Modern day surface.
-    vec3 surf = day * (0.16 + 0.84 * lambert);
+    // Ocean world (an age with no reconstruction, V2.0a follow-up): a smooth
+    // global sea in the era's colour. The brightness variation is a few percent
+    // of the same hue at wavelengths far larger than any continent, on purpose
+    // — it stops the sphere reading as a flat ball without implying land.
+    // Periodic in u (whole multiples of π) so it is seamless at the texture
+    // seam; the longitude-dependent terms are attenuated toward the poles by
+    // pl, because every u collapses to one point there and an unattenuated
+    // pattern would show radiating tonal wedges in the pole fan.
+    float lat = abs(vUv.y - 0.5) * 2.0;
+    float pl = sin(3.14159 * vUv.y);
+    float w = 0.5 + 0.5 * (0.6 * sin(12.56637 * vUv.x + 0.7) * sin(12.56637 * vUv.y + 1.3) * pl + 0.4 * sin(25.13274 * vUv.x - 2.0) * cos(18.84956 * vUv.y) * pl);
+    vec3 sea = mix(uOcean, uOcean * 1.5 + vec3(0.012, 0.02, 0.004), 0.35 * w) * (1.0 - 0.25 * lat);
+
+    // Modern day surface — or a baked keyframe: uLand is 1 whenever a texture
+    // is the authority, so that path stays pixel-identical.
+    vec3 surf = mix(sea, day, uLand) * (0.16 + 0.84 * lambert);
 
     // Hadean: dark cooling crust with glowing lava cracks (procedural
     // crackle so the surface is not a flat disc).
@@ -114,13 +131,16 @@ const FRAG = /* glsl */ `
     // V2.0a: a *failure* looks like a failure. If the manifest selects a
     // keyframe for this age but its baked texture could not load, the globe
     // renders explicitly blank instead of quietly reusing modern geography.
-    // Ages outside the coverage are a different case: the modern map, labelled
-    // as illustrative by the HUD (no uNoData).
+    // Ages outside the coverage are the other case: no land is drawn at all
+    // (uLand = 0, the sea palette above) and the HUD says why.
     surf = mix(surf, vec3(0.10, 0.12, 0.16) * (0.30 + 0.70 * lambert), uNoData);
 
     // Ocean specular: Blue Marble ocean reads as dark blue-dominant
-    // pixels (b clearly above r); land, deserts and ice do not.
-    float ocean = smoothstep(0.08, 0.2, (day.b - day.r) - 0.05) * (1.0 - uLava) * (1.0 - uNoData);
+    // pixels (b clearly above r); land, deserts and ice do not. With the land
+    // mask off the whole surface is sea, so the test is skipped — including on
+    // a Snowball sea, where the glint reads as light on ice-covered water
+    // (deliberate: gating it with uIce would change the modern path too).
+    float ocean = mix(1.0, smoothstep(0.08, 0.2, (day.b - day.r) - 0.05), uLand) * (1.0 - uLava) * (1.0 - uNoData);
     vec3 H = normalize(V + uSunDir);
     float spec = pow(max(dot(N, H), 0.0), 48.0) * ocean * 0.6;
 
@@ -177,6 +197,10 @@ export class GlobeScene {
   // suppressed visually (the modern cloud shell hides the coastlines the
   // frame exists to show) — the user's stored cloud setting is untouched.
   private keyframeShown = false
+  // V2.0a: the "no reconstruction" ages show an illustrative ocean world
+  // instead of the modern continents. Only meaningful while the modern daymap
+  // is the bound texture (see applyLandMask).
+  private oceanWorld = false
   // Meshes are instance fields so the ambient rotation can spin them (M7).
   private earthMesh!: THREE.Mesh
   private cloudMesh!: THREE.Mesh
@@ -216,7 +240,9 @@ export class GlobeScene {
       uIce: { value: 0 },
       uAtmoColor: { value: new THREE.Color(0x4da3ff) },
       uAtmoStrength: { value: ATMO_STRENGTH },
-      uNoData: { value: 0 }
+      uNoData: { value: 0 },
+      uLand: { value: 1 },
+      uOcean: { value: new THREE.Color(...oceanColor(1)) }
     }
     // The cloud layer shares the sun-direction uniform object.
     this.cloudUniforms = { uClouds: { value: 0 }, uSunDir: this.uniforms.uSunDir }
@@ -309,6 +335,8 @@ export class GlobeScene {
     this.uniforms.uIce.value = st.ice
     const [r, g, b] = atmoColor(st.atmo)
     this.uniforms.uAtmoColor.value.setRGB(r, g, b)
+    const [or, og, ob] = oceanColor(st.ocean)
+    this.uniforms.uOcean.value.setRGB(or, og, ob)
     this.cloudUniforms.uClouds.value =
       st.clouds * (this.cloudsEnabled && !this.noData && !this.keyframeShown ? 1 : 0)
     this.requestRender()
@@ -321,7 +349,8 @@ export class GlobeScene {
    * cloud shell while it is on screen — visually only, `cloudsEnabled` keeps
    * the user's stored choice); `null` with `noData = true` renders the explicit
    * "no reconstruction" failure state; both null restores the modern daymap
-   * (setting off, or an age outside the coverage).
+   * (setting off) or the illustrative ocean world (a gap age, see
+   * setOceanWorld).
    */
   setPaleoFrame(url: string | null, noData: boolean): void {
     if (url !== null) {
@@ -374,12 +403,37 @@ export class GlobeScene {
       this.noData = noData
       this.keyframeShown = false
       // noData keeps the immediate suppression (weather over an undefined
-      // surface); an uncovered age showing the modern map re-applies the era
-      // and user cloud gating through the next setEra.
+      // surface); an uncovered age (the ocean world) re-applies the era and
+      // user cloud gating through the next setEra.
       if (noData) this.cloudUniforms.uClouds.value = 0
       else this.setEra(this.currentMa)
     }
+    this.applyLandMask()
     this.requestRender()
+  }
+
+  /**
+   * Show the illustrative ocean world instead of the modern continents
+   * (V2.0a: an age the keyframe set cannot cover).
+   */
+  setOceanWorld(on: boolean): void {
+    this.oceanWorld = on
+    this.applyLandMask()
+    this.requestRender()
+  }
+
+  /**
+   * The land mask only ever applies while the modern daymap is the bound
+   * texture: a baked keyframe is the authority at ages it covers, and the
+   * asset-failure surface has its own state — masking either would erase the
+   * thing the scene is trying to show.
+   */
+  private applyLandMask(): void {
+    this.uniforms.uLand.value = landMaskFor({
+      oceanWorld: this.oceanWorld,
+      keyframeShown: this.keyframeShown,
+      noData: this.noData
+    })
   }
 
   /**

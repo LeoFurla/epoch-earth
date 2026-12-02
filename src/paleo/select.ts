@@ -7,8 +7,8 @@
  *   • inside the coverage, texture present → the keyframe
  *   • inside the coverage, texture missing → an explicit blank globe (a
  *     bake/asset failure must look like a failure)
- *   • outside the claimed range → the modern map, labelled illustrative with
- *     the coverage note (a documented gap, stated out loud)
+ *   • outside the claimed range → no land is drawn at all: the illustrative
+ *     ocean world (era sea palette), labelled as such (a documented gap)
  * No crossfade between two keyframes: that is how a globe ends up showing two
  * continents at once.
  */

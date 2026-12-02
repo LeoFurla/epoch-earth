@@ -3,6 +3,53 @@
 All notable changes to Epoch Earth are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.7.1] - 2026-12-03
+
+### Changed
+
+- **An age without a reconstruction no longer shows modern continents.** The
+  0.7.0 rule "documented gap → the modern daymap, labelled illustrative" is
+  superseded: with Ancient geography on, 4540–1800 Ma now renders an
+  **illustrative ocean world** — a global sea in the era's colour, the era's ice
+  states, the pre-GOE haze rim, and no land at all. Showing North America at
+  2.5 Ga read as a map, and the app has no map there (the research memo for the
+  keyframe set is explicit: nothing usable exists before ~1.8 Ga).
+  - `EraState` gains an **`ocean`** sea weight (0 = anoxic, dissolved-iron-rich
+    euxinic sea → 1 = modern blue sea) ramped across **2400–2050 Ma** — a wider
+    ramp than the atmosphere's, because the sea and the air are not the same
+    curve — with `OCEAN_ANOXIC` / `OCEAN_MODERN` palette values and
+    `oceanColor()`. Palette values, not a palaeoceanographic model.
+  - `GlobeScene` gains a **land mask** (`uLand`) and the sea uniform (`uOcean`).
+    The mask applies only while the modern daymap is the bound texture: it can
+    never erase a baked keyframe or the asset-failure surface. The texture path
+    is pixel-identical to 0.7.0.
+  - HUD pill at gap ages: **"Illustrative ocean surface — no land
+    reconstruction"**, or **"Illustrative molten surface — …"** for 4540–3800 Ma
+    where the era state is Hadean lava rather than sea. The label describes what
+    is on screen instead of naming a map that is not being shown.
+  - The mask decision itself is a pure function (`src/globe/landMask.ts`,
+    `landMaskFor`) so the rule that a keyframe or a failure surface can never be
+    masked away is unit-tested, not just eyeballed in a browser.
+- **With Ancient geography off, nothing changed:** the modern daymap at every
+  age with the "Modern geography — illustrative" pill. That is what the toggle
+  means, and the sea palette is not applied there.
+
+### Tests
+
+- 20 files / 146 tests (was 138): `tests/landMask.test.ts` pins the mask
+  invariant (never over a keyframe, never over the failure surface, never with
+  the setting off); the sea weight stays inside its claimed band (anoxic above
+  2400 Ma, modern below 2050 Ma), it crossfades rather than switching, and the
+  palette claim survives in the numbers (pre-GOE sea green-dominant, modern sea
+  blue-dominant). `ocean` joined the continuity and range checks that already
+  cover lava/ice/atmo/clouds.
+- uitest **`gap-ocean-world.js`** measures surface edge energy: gap band
+  3000/2500/2100/1801 Ma = **0.026–0.041**, every covered frame
+  (1800/1000/300/66 Ma) = **0.058–0.072** — the gap band is smoother than any
+  real reconstruction, and the frames keep their geography. Regression tasks
+  `v20a-product-rule`, `v20a-dialog`, `v20a-spin-nudge` and `perf-v20a` stay
+  green; modern path 835 KB first load / 9.77 MB heap / 23 FPS.
+
 ## [0.7.0] - 2026-12-02
 
 ### Added
