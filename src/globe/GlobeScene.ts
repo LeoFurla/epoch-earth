@@ -159,7 +159,11 @@ export class GlobeScene {
   private dayMap: THREE.Texture
   // M8 prototype: baked paleogeography keyframes, loaded on demand and kept
   // cached so scrubbing across a keyframe span does not re-fetch the asset.
+  // Bounded: the shipped set is 42 frames, and scrubbing 0–1800 Ma would
+  // otherwise hold every one of them on the GPU at once (~250 MB). Oldest
+  // entry (never the one on screen) is disposed when the cache is full.
   private paleoTextures = new Map<string, THREE.Texture>()
+  private static readonly PALEO_CACHE_MAX = 4
   // True while the explicit "no reconstruction" globe is on screen: the cloud
   // shell is switched off, because weather over an undefined surface reads as
   // data that does not exist.
@@ -320,6 +324,14 @@ export class GlobeScene {
         tex.colorSpace = THREE.SRGBColorSpace
         tex.wrapS = THREE.RepeatWrapping
         this.paleoTextures.set(url, tex)
+        if (this.paleoTextures.size > GlobeScene.PALEO_CACHE_MAX) {
+          for (const [oldUrl, old] of this.paleoTextures) {
+            if (oldUrl === url) continue // never evict the frame being shown
+            this.paleoTextures.delete(oldUrl)
+            old.dispose()
+            break
+          }
+        }
       }
       this.noData = false
       this.uniforms.uDay.value = tex

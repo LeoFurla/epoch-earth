@@ -333,13 +333,29 @@
     }
   }
 
-  /** HUD line: which reconstruction is on screen, and its license. */
-  function paleoLine(ma: number): string {
-    const asset = selectFrame(PALEO_ASSETS, ma)
-    if (asset !== null) return `${paleoCredit(asset)} · ${asset.license}`
-    const note = coverageNote(PALEO_ASSETS, ma)
-    return `No reconstruction for this age${note ? ` — ${note}` : ''}`
-  }
+  /**
+   * HUD line + attribution for the reconstruction on screen. One selection per
+   * age change: the credit text names the source and license, and the link
+   * carries the full citation so a CC-BY dataset is traceable from the screen
+   * it is used on.
+   */
+  let paleoStatus = $derived.by(() => {
+    if (!paleoDev) return { line: '', sourceUrl: '', citation: '' }
+    const asset = selectFrame(PALEO_ASSETS, ageMa)
+    if (asset !== null) {
+      return {
+        line: `${paleoCredit(asset)} · ${asset.license}`,
+        sourceUrl: asset.sourceUrl,
+        citation: asset.citation
+      }
+    }
+    const note = coverageNote(PALEO_ASSETS, ageMa)
+    return {
+      line: `No reconstruction for this age${note ? ` — ${note}` : ''}`,
+      sourceUrl: '',
+      citation: ''
+    }
+  })
 
   onMount(() => {
     globe = new GlobeScene(canvasEl, textureUrl)
@@ -380,7 +396,14 @@
       <div class="era-line" aria-label="Geologic interval">{eraText}</div>
       {#if paleoDev}
         <!-- The "modern geography" pill would contradict the credit line. -->
-        <div class="paleo-note" role="status">{paleoLine(ageMa)}</div>
+        <div class="paleo-note" role="status">
+          {paleoStatus.line}
+          {#if paleoStatus.sourceUrl !== ''}
+            <a class="paleo-src" href={paleoStatus.sourceUrl} rel="noopener noreferrer" title={paleoStatus.citation}>
+              source
+            </a>
+          {/if}
+        </div>
       {:else}
         <div class="illus">Modern geography — illustrative</div>
       {/if}
