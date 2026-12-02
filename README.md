@@ -82,7 +82,7 @@ working verbatim):
 
     ?ma=300&k=3              # Pangaea merged (CAO2024 coastlines, CC BY 4.0)
     ?ma=1000&k=3             # Rodinia-era crust blocks (labelled: crust, not coastlines)
-    ?ma=2500&k=3             # outside coverage -> modern map, labelled illustrative
+    ?ma=2500&k=3             # outside coverage -> illustrative ocean surface, no land
     ?ma=300&k=3&paleo=0      # modern daymap at every age
 
 What the globe shows, by age (the rule the HUD states out loud):
@@ -90,7 +90,7 @@ What the globe shows, by age (the rule the HUD states out loud):
 | Age | Ancient geography on |
 |---|---|
 | inside a keyframe span | the baked frame + a credit line (what it is, which age, source, license); clouds hidden while it is on screen (the stored cloud setting is untouched) |
-| 4540–1800 Ma (no reconstruction exists) | the modern map with the era shading, labelled "No reconstruction for this age … Modern geography — illustrative" |
+| 4540–1800 Ma (no reconstruction exists) | **no land is drawn at all**: an illustrative global ocean in the era's sea palette (anoxic green-grey before the Great Oxidation, blue after), with the era's ice states and a "No reconstruction for this age … Illustrative ocean surface — no land reconstruction" label. 4540–3800 Ma is the Hadean molten-crust state instead, and the pill says "molten surface" there. Inventing modern continents at 2.5 Ga would read as a map |
 | inside coverage but the baked texture is missing | an explicit blank globe — an asset failure must look like a failure |
 
 **42 baked keyframes from one plate model, CAO2024** (Cao et al. 2024, Gondwana
@@ -105,9 +105,9 @@ Keyframe ages are ICS boundaries plus a few event anchors (Pangaea assembly and
 breakup, South Atlantic rifting, Rodinia, the Snowball boundaries, Deccan); each
 frame's span runs to the midpoint with its neighbours, so the coverage is
 contiguous, never overlapping, and **never crossfaded** — an age outside the
-coverage says so and shows the labelled modern map rather than pretending to be
-ancient geography. Coastline-only frames overstate dry land (no sea level: 33.6 %
-at 66 Ma), which the settings note states.
+coverage says so and shows **no land at all** (an illustrative ocean surface) rather
+than inventing modern continents. Coastline-only frames overstate dry land (no
+sea level: 33.6 % at 66 Ma), which the settings note states.
 The manifest (`src/paleo/manifest.ts`) carries per-age span, source, citation,
 license, confidence and limitations; selection is `src/paleo/select.ts`; the
 measured per-frame table (age span, land fraction, focus longitude, byte counts)

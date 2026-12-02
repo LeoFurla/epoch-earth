@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { eraState, atmoColor, smoothstep, ATMO_PRE_GOE, ATMO_MODERN } from '../src/globe/era'
+import { eraState, atmoColor, oceanColor, smoothstep, ATMO_PRE_GOE, ATMO_MODERN, OCEAN_ANOXIC, OCEAN_MODERN } from '../src/globe/era'
 import { T0_MA } from '../src/time/mapping'
 
 describe('era visual weights', () => {
@@ -68,7 +68,7 @@ describe('era visual weights', () => {
     let prev = eraState(T0_MA)
     for (let ma = T0_MA; ma >= 0; ma -= 1) {
       const st = eraState(ma)
-      for (const key of ['lava', 'ice', 'atmo', 'clouds'] as const) {
+      for (const key of ['lava', 'ice', 'atmo', 'ocean', 'clouds'] as const) {
         expect(Math.abs(st[key] - prev[key]), `${key} at ${ma} Ma`).toBeLessThanOrEqual(0.5)
       }
       prev = st
@@ -78,7 +78,7 @@ describe('era visual weights', () => {
   it('weights always stay in [0, 1]', () => {
     for (let ma = 0; ma <= T0_MA; ma += 25) {
       const st = eraState(ma)
-      for (const key of ['lava', 'ice', 'atmo', 'clouds'] as const) {
+      for (const key of ['lava', 'ice', 'atmo', 'ocean', 'clouds'] as const) {
         expect(st[key]).toBeGreaterThanOrEqual(0)
         expect(st[key]).toBeLessThanOrEqual(1)
       }
@@ -91,5 +91,41 @@ describe('era visual weights', () => {
     const mid = atmoColor(0.5)
     expect(mid[0]).toBeGreaterThan(ATMO_MODERN[0])
     expect(mid[0]).toBeLessThan(ATMO_PRE_GOE[0])
+  })
+
+  // V2.0a follow-up: an uncovered age renders an illustrative ocean world, and
+  // its sea colour is what stops that world from reading modern.
+  it('the sea palette is anoxic before the GOE and modern blue after it', () => {
+    expect(eraState(4540).ocean).toBeCloseTo(0, 6)
+    expect(eraState(3000).ocean).toBeCloseTo(0, 6)
+    expect(eraState(2400).ocean).toBeCloseTo(0, 6)
+    expect(eraState(2225).ocean).toBeGreaterThan(0) // mid ramp: a crossfade, never a switch
+    expect(eraState(2225).ocean).toBeLessThan(1)
+    expect(eraState(2050).ocean).toBeCloseTo(1, 6)
+    expect(eraState(540).ocean).toBeCloseTo(1, 6)
+    expect(eraState(0).ocean).toBeCloseTo(1, 6)
+  })
+
+  it('the sea ramp stays inside the band it claims (anoxic above 2400 Ma, modern below 2050 Ma)', () => {
+    for (let ma = 2400; ma <= T0_MA; ma += 10) {
+      expect(eraState(ma).ocean, `ocean at ${ma} Ma`).toBeCloseTo(0, 6)
+    }
+    for (let ma = 0; ma <= 2050; ma += 10) {
+      expect(eraState(ma).ocean, `ocean at ${ma} Ma`).toBeCloseTo(1, 6)
+    }
+  })
+
+  it('oceanColor blends euxinic green-grey → modern blue and matches both ends', () => {
+    const anoxic = oceanColor(0)
+    const modern = oceanColor(1)
+    expect(anoxic[0]).toBeCloseTo(OCEAN_ANOXIC[0], 6)
+    expect(modern[2]).toBeCloseTo(OCEAN_MODERN[2], 6)
+    // The palette claim has to survive in the numbers: pre-GOE sea reads
+    // green-dominant, modern sea reads blue-dominant.
+    expect(anoxic[1]).toBeGreaterThan(anoxic[2])
+    expect(modern[2]).toBeGreaterThan(modern[1])
+    const mid = oceanColor(0.5)
+    expect(mid[2]).toBeGreaterThan(OCEAN_ANOXIC[2])
+    expect(mid[2]).toBeLessThan(OCEAN_MODERN[2])
   })
 })

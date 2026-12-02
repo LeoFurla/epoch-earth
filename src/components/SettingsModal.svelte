@@ -114,7 +114,7 @@
         Baked paleogeography reconstructions replace the modern map wherever they exist: {paleoCoverage.hudText}. Off shows the
         modern daymap at every age. While a reconstruction is on screen its cloud shell is hidden — your cloud setting itself
         is unchanged. Coastline-only frames: no sea level, so dry land is overstated (sea level is planned for a later
-        version). Older ages show the modern map, labelled illustrative.
+        version). Ages older than the coverage show no land at all: an illustrative ocean surface, labelled as such.
       </p>
     {:else}
       <p class="hint">No reconstruction set is bundled with this build.</p>

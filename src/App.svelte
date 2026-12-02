@@ -19,6 +19,7 @@
   import type { EpochEvent } from './data/events'
   import { fetchEvents } from './data/api'
   import { divisionAt, tickBoundaries, type TickBoundary } from './data/divisions'
+  import { eraState } from './globe/era'
   import SubmitForm from './components/SubmitForm.svelte'
   import SettingsModal from './components/SettingsModal.svelte'
   import textureUrl from './assets/earth-daymap.webp'
@@ -343,7 +344,8 @@
    * the full generated plan (see src/paleo/select.ts paleoVisualState): a
    * planned frame whose baked texture is missing is a failure and renders the
    * explicit blank globe; an age outside the claimed range is a documented gap
-   * and renders the modern map, labelled as such.
+   * and an age outside the claimed range is a documented gap: no land is drawn
+   * there at all, just the labelled illustrative ocean world.
    */
   let paleoCase = $derived.by(() =>
     paleoOn ? paleoVisualState(GENERATED_KEYFRAMES, PALEO_ASSETS, ageMa) : null
@@ -361,18 +363,22 @@
   function applyPaleo(ma: number): void {
     const cs = paleoOn ? paleoVisualState(GENERATED_KEYFRAMES, PALEO_ASSETS, ma) : null
     if (cs === null || cs.kind === 'gap') {
-      // Setting off, or outside the coverage: modern geography, era-shaded,
-      // labelled as illustrative (the HUD carries the line).
+      // Setting off: the modern daymap at every age (that is what the toggle
+      // means). A gap with the setting on: no land is invented — the globe
+      // shows the illustrative ocean world, and the HUD says so.
+      globe?.setOceanWorld(cs !== null && cs.kind === 'gap')
       globe?.setPaleoFrame(null, false)
       nudgedFrameId = null // re-entering a frame later re-points the camera
       return
     }
     if (cs.kind === 'failed') {
       // Planned frame with no texture on disk — bake/asset failure.
+      globe?.setOceanWorld(false)
       globe?.setPaleoFrame(null, true)
       nudgedFrameId = null
       return
     }
+    globe?.setOceanWorld(false)
     globe?.setPaleoFrame(cs.asset.assetUrl, false)
     if (cs.asset.focusLon !== undefined && !cameraUserOwned && nudgedFrameId !== cs.asset.id) {
       nudgedFrameId = cs.asset.id
@@ -482,7 +488,14 @@
           {/if}
         </div>
         {#if paleoCase !== null && paleoCase.kind === 'gap'}
-          <div class="illus">Modern geography — illustrative</div>
+          <!-- No land is drawn at these ages, and the pill names the surface it
+               actually shows: the Hadean part of the band is molten rock, not
+               sea (eraState's lava weight covers it). -->
+          <div class="illus">
+            {eraState(ageMa).lava > 0.5
+              ? 'Illustrative molten surface — no land reconstruction'
+              : 'Illustrative ocean surface — no land reconstruction'}
+          </div>
         {/if}
       {:else}
         <div class="illus">Modern geography — illustrative</div>
