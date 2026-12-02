@@ -3,6 +3,125 @@
 All notable changes to Epoch Earth are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.0] - 2026-12-02
+
+### Added
+
+- M8c — paleogeography prototype, behind a dev flag (`?paleo=1`). Off unless
+  the URL asks for it; the normal app is untouched.
+  - **One baked keyframe**: Late Jurassic coastlines at 150 Ma, reconstructed
+    from the CC-BY **MERDITH2021** plate model (GPlates Web Service,
+    `wrap=true`) and baked to a **2048×1024 equirectangular** land/ocean map —
+    32 KB. The globe shows Laurasia and Gondwana separated by the Tethys, with
+    no South Atlantic and India as an island.
+  - **`tools/bake-paleo-frame.ts`**: the baker lives in the repo. GeoJSON
+    polygons in, equirectangular PNG out — scanline even-odd fill per polygon,
+    unioned across overlapping continent polygons, PNG written with Node's
+    zlib. No GDAL, no Python, no desktop GIS, so the whole asset pipeline runs
+    in the existing node:24-slim container.
+  - **Asset manifest** (`src/paleo/manifest.ts`) in the concept's `PaleoAsset`
+    shape: age span, representation, source, citation, license, model version,
+    resolution, temporal resolution, confidence and limitations. The app may
+    only claim what the manifest covers.
+  - **Explicit "no reconstruction" state** (`src/paleo/select.ts` + a
+    `uNoData` shader weight): ages outside the manifest get a deliberately
+    blank globe, the cloud shell switched off, and the HUD line "No
+    reconstruction for this age — Reconstructions exist back to ~160 Ma". No
+    silent fall back to modern geography.
+  - HUD credit line replaces the "Modern geography — illustrative" pill while
+    the flag is on: "Reconstruction ~150 Ma · Merdith et al. (2021) plate
+    model · CC BY 4.0".
+  - `?paleo=1` round-trips through the shareable URL (written only when on, so
+    existing links keep their shape).
+
+### Fixed
+
+- The prototype now turns the globe toward the interesting side of a
+  keyframe on first load (`focusLon` in the manifest → `focusLongitude`),
+  because the default camera faces ~90°W, which in the Jurassic is open
+  ocean: before this the prototype looked like a blue ball. The nudge happens
+  once per page load; after that the user owns the view.
+
+### Tests
+
+- 18 files / **112 tests** (was 17 / 106): `tests/paleo.test.ts` covers
+  keyframe coverage selection (inclusive bounds, the gap between two keyframes
+  returns null, nearest centre wins on overlap), the coverage note, and
+  manifest completeness (citation, license, limitations, confidence, id shape).
+
+### Performance
+
+- First load 627 KB → **630 KB** JS and 8.12 → 8.31 KB CSS; the paleo texture
+  (32 KB) is fetched only when the flag is on. Heap and FPS unchanged.
+
+## [0.4.0] - 2026-12-02
+
+### Added
+
+- M8a — the curated timeline now covers the Earth-system half of deep time,
+  not only the history of life and humans. The seed grows from 66 to **119
+  events** (geology 9 → 47, climate 12 → 23):
+  - **Supercontinent cycle**: Nuna/Columbia assembly and breakup, Rodinia
+    assembly and breakup, Pannotia, Gondwana assembly and final breakup,
+    Laurussia, and — the entry that was entirely missing — **Pangaea's
+    breakup**, plus the opening of the South Atlantic, the India/Antarctica /
+    Australia separations, the Himalayan collision, the closing of the Tethys,
+    the East African Rift and the closure of Panama.
+  - **Great volcanic episodes**: Siberian Traps (the cause behind the Great
+    Dying, which was previously listed causeless), Emeishan Traps,
+    Karoo–Ferrar, Paraná–Etendeka, CAMP, Ontong Java, the Columbia River flood
+    basalts and the Yellowstone hotspot, Archean greenstone crust.
+  - **Great impacts**: Vredefort (the largest confirmed), Sudbury, Acraman,
+    Popigai, Chesapeake Bay.
+  - **Climate and ocean states**: Andean-Saharan and Late Paleozoic ice ages,
+    the ice-free Mid-Cretaceous hothouse, PETM, Oceanic Anoxic Event 2, the
+    long Permian–Triassic recovery, the onset of the Antarctic ice sheet, the
+    Mid-Miocene optimum, the Messinian salinity crisis.
+  - **Atmosphere, crust and deep time**: peak banded-iron deposition, the
+    Canfield (sulfidic) ocean, the Neoproterozoic oxygen rise, the magma ocean
+    solidifying, craton stabilisation, the Great Unconformity, why no seafloor
+    older than ~200 Ma survives, and five orogenies (Caledonian, Variscan,
+    Uralian, Laramide, Alpine).
+  - Genuinely contested items are presented as contested in their description
+    (Pannotia's existence, the onset of plate tectonics, Panama → Northern
+    Hemisphere glaciation, the Himalayan collision age, the Mid-Cretaceous
+    bounds, the euxinic-ocean model).
+- **Event coordinates.** Curated events that have a place now carry
+  present-day `lat`/`lon` (25 of them), stored in columns that already existed
+  and were unused, and served by `GET /api/events`. This is the anchor V2.1
+  event focus will need; there is no focus UI yet.
+- **Publication uncertainty on curated ages.** 56 events now carry
+  `uncertaintyMa` as a publication tolerance, so the contested Precambrian
+  numbers no longer read as exact. It appears in the event detail view as the
+  existing ± readout.
+- **Long-duration events use ranges.** Time ranges grew from 14 to 59, so
+  assemblies, breakup, glaciations and lava provinces stay on the panel while
+  you scrub across them instead of flashing past as instants.
+
+### Fixed
+
+- Panel coverage holes found by sweeping the whole slider against the real
+  content: the event panel used to be empty between 4432–4399 Ma (early
+  Hadean), 242–231 Ma and 175–150 Ma. Added the magma-ocean solidification,
+  Triassic reef recovery and the sauropod radiation; the widest remaining hole
+  is ~5 Ma.
+
+### Tests
+
+- 17 files / **106 tests** (was 16 / 98). New `tests/eventDensity.test.ts`
+  sweeps the full slider at k = 3, 4 and 5 against the real seed and asserts
+  the panel never exceeds its cap, never has a hole wider than 10 Ma, and
+  still surfaces the headline events. Seed invariants now cover coordinate
+  pairs, uncertainty sanity, strict range ordering and Earth-system coverage.
+
+### Notes
+
+- Ages and sources come from the M8 source memos (`ideas/earth/FEATURES/`);
+  descriptions are own-word summaries of cited reference articles, each event
+  keeping its `sourceUrl` + `license`.
+- Coordinates are deliberately omitted for Popigai and Acraman rather than
+  publishing an unverified pin.
+
 ## [0.3.0] - 2026-11-24
 
 ### Added

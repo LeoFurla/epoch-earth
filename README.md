@@ -61,3 +61,29 @@ needed after frontend changes.
 
 - **8100** — single `app` container (API + static)
 - `epoch-earth_db` — named SQLite volume (wired up in M3)
+
+## Dev flag: paleogeography keyframes (`?paleo=1`)
+
+M8 prototype, off unless the URL asks for it:
+
+    ?ma=150&k=3&paleo=1     # Late Jurassic coastlines (MERDITH2021, CC BY 4.0)
+    ?ma=1500&k=3&paleo=1    # outside coverage -> explicit "no reconstruction" globe
+
+The asset manifest is `src/paleo/manifest.ts` (age span, source, citation,
+license, confidence, limitations) and selection is `src/paleo/select.ts`. Ages
+with no coverage never fall back to modern geography: the globe renders blank
+with its clouds off and the HUD says so.
+
+### Baking a keyframe
+
+```bash
+curl -o /tmp/frame.json "https://gws.gplates.org/reconstruct/coastlines/?time=150&model=MERDITH2021&wrap=true"
+docker run --rm -v "$PWD":/app -v /tmp:/data -w /app node:24-slim \
+  node tools/bake-paleo-frame.ts --in /data/frame.json --out /data/frame.png --width 2048
+```
+
+GeoJSON coastlines in, equirectangular land/ocean PNG out (~25–35 KB), in about
+0.4 s. No GDAL, no Python, no desktop GIS. The GPlates Web Service is a
+prototyping tool only — the app serves the baked file and never calls it at
+runtime. Source datasets and their licenses are listed in
+`ideas/earth/FEATURES/m8-paleo-sources.md` (outside this repo).

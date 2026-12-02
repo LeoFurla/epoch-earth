@@ -57,6 +57,24 @@ describe('GET /api/events', () => {
       expect(events[i - 1].fromMa).toBeGreaterThanOrEqual(events[i].fromMa)
     }
   })
+
+  // M8a: curated events carry a present-day coordinate anchor and a
+  // publication uncertainty; user submissions have neither.
+  it('serves curated coordinates and uncertainty without exposing email', async () => {
+    const events = JSON.parse((await getEvents()).payload)
+    const traps = events.find((e: { id: string }) => e.id === 'siberian-traps')
+    expect(traps.lat).toBeCloseTo(69.3, 1)
+    expect(traps.lon).toBeCloseTo(88.1, 1)
+    expect(traps.uncertaintyMa).toBeCloseTo(2, 6)
+    const rangeEvent = events.find((e: { id: string }) => e.id === 'rodinia-breakup')
+    expect(rangeEvent.toMa).toBeGreaterThan(0)
+    expect(rangeEvent.toMa).toBeLessThan(rangeEvent.fromMa)
+    for (const e of events) {
+      expect(e).not.toHaveProperty('email')
+      expect(typeof e.lat === 'number' || e.lat === null).toBe(true)
+      expect(typeof e.lon === 'number' || e.lon === null).toBe(true)
+    }
+  })
 })
 
 describe('POST /api/events', () => {

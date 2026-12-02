@@ -81,6 +81,7 @@ const FRAG = /* glsl */ `
   uniform float uIce;
   uniform vec3 uAtmoColor;
   uniform float uAtmoStrength;
+  uniform float uNoData; // 1 = no reconstruction available for this age (M8 dev flag)
   varying vec3 vNormal;
   varying vec3 vWorldPos;
   varying vec2 vUv;
@@ -110,9 +111,13 @@ const FRAG = /* glsl */ `
     // Snowball: white ice coverage.
     surf = mix(surf, vec3(0.91, 0.95, 1.0) * (0.28 + 0.72 * lambert), uIce);
 
+    // M8 dev flag: ages with no reconstruction are shown as an explicitly
+    // blank globe rather than quietly reusing modern geography (§5 V2.0).
+    surf = mix(surf, vec3(0.10, 0.12, 0.16) * (0.30 + 0.70 * lambert), uNoData);
+
     // Ocean specular: Blue Marble ocean reads as dark blue-dominant
     // pixels (b clearly above r); land, deserts and ice do not.
-    float ocean = smoothstep(0.08, 0.2, (day.b - day.r) - 0.05) * (1.0 - uLava);
+    float ocean = smoothstep(0.08, 0.2, (day.b - day.r) - 0.05) * (1.0 - uLava) * (1.0 - uNoData);
     vec3 H = normalize(V + uSunDir);
     float spec = pow(max(dot(N, H), 0.0), 48.0) * ocean * 0.6;
 
@@ -152,6 +157,13 @@ export class GlobeScene {
   private currentMa = 0
   private cloudUniforms!: Record<string, THREE.IUniform>
   private dayMap: THREE.Texture
+  // M8 prototype: baked paleogeography keyframes, loaded on demand and kept
+  // cached so scrubbing across a keyframe span does not re-fetch the asset.
+  private paleoTextures = new Map<string, THREE.Texture>()
+  // True while the explicit "no reconstruction" globe is on screen: the cloud
+  // shell is switched off, because weather over an undefined surface reads as
+  // data that does not exist.
+  private noData = false
   // Meshes are instance fields so the ambient rotation can spin them (M7).
   private earthMesh!: THREE.Mesh
   private cloudMesh!: THREE.Mesh
@@ -190,7 +202,8 @@ export class GlobeScene {
       uLava: { value: 0 },
       uIce: { value: 0 },
       uAtmoColor: { value: new THREE.Color(0x4da3ff) },
-      uAtmoStrength: { value: ATMO_STRENGTH }
+      uAtmoStrength: { value: ATMO_STRENGTH },
+      uNoData: { value: 0 }
     }
     // The cloud layer shares the sun-direction uniform object.
     this.cloudUniforms = { uClouds: { value: 0 }, uSunDir: this.uniforms.uSunDir }
@@ -283,7 +296,55 @@ export class GlobeScene {
     this.uniforms.uIce.value = st.ice
     const [r, g, b] = atmoColor(st.atmo)
     this.uniforms.uAtmoColor.value.setRGB(r, g, b)
-    this.cloudUniforms.uClouds.value = st.clouds * (this.cloudsEnabled ? 1 : 0)
+    this.cloudUniforms.uClouds.value = st.clouds * (this.cloudsEnabled && !this.noData ? 1 : 0)
+    this.requestRender()
+  }
+
+  /**
+   * Paleogeography keyframe (M8 prototype, dev flag only).
+   *
+   * `url` swaps the day texture for a baked reconstruction; `null` with
+   * `noData = true` renders the explicit "no reconstruction for this age"
+   * state; both null restores the modern daymap (flag off — the normal app).
+   */
+  setPaleoFrame(url: string | null, noData: boolean): void {
+    if (url !== null) {
+      let tex = this.paleoTextures.get(url)
+      if (tex === undefined) {
+        tex = new THREE.TextureLoader().load(
+          url,
+          undefined,
+          undefined,
+          () => this.requestRender()
+        )
+        tex.colorSpace = THREE.SRGBColorSpace
+        tex.wrapS = THREE.RepeatWrapping
+        this.paleoTextures.set(url, tex)
+      }
+      this.noData = false
+      this.uniforms.uDay.value = tex
+      this.uniforms.uNoData.value = 0
+    } else {
+      this.uniforms.uDay.value = this.dayMap
+      this.uniforms.uNoData.value = noData ? 1 : 0
+      this.noData = noData
+      if (noData) this.cloudUniforms.uClouds.value = 0 // immediate, before the next setEra
+    }
+    this.requestRender()
+  }
+
+  /**
+   * Turn the globe so `lon` faces the camera (used once when a paleo
+   * keyframe first loads). Three.js SphereGeometry maps an equirectangular
+   * u to phi = 2πu, so the longitude facing the default +z camera is 90°W;
+   * the rotation that brings any other longitude to the front is
+   * π/2 − 2π·((lon + 180)/360). Clouds rotate with the surface.
+   */
+  focusLongitude(lon: number): void {
+    const u = (lon + 180) / 360
+    const angle = Math.PI / 2 - 2 * Math.PI * u
+    this.earthMesh.rotation.y = angle
+    this.cloudMesh.rotation.y = angle
     this.requestRender()
   }
 
@@ -423,8 +484,11 @@ export class GlobeScene {
       }
     })
     // The day map is only referenced through ShaderMaterial.uniforms (not
-    // material.map), so the traverse above never freed it (M5 fix).
+    // material.map), so the traverse above never freed it (M5 fix). Same for
+    // the cached paleo keyframes (M8).
     this.dayMap.dispose()
+    for (const tex of this.paleoTextures.values()) tex.dispose()
+    this.paleoTextures.clear()
     this.renderer.dispose()
   }
 }

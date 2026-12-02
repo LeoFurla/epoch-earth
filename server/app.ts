@@ -38,8 +38,13 @@ interface SeedEvent {
   body: string
   fromMa: number
   toMa: number | null
+  /** Publication tolerance in Ma for the ages (M8a); absent = none stated. */
+  uncertaintyMa?: number | null
   importance: number
   category: string
+  /** Modern coordinates of the event's place (M8a). Absent = no anchor. */
+  lat?: number | null
+  lon?: number | null
   sourceUrl: string
   license: string
 }
@@ -91,6 +96,8 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
       fromMa: r.fromMa,
       toMa: r.toMa,
       uncertaintyMa: r.uncertaintyMa,
+      lat: r.lat,
+      lon: r.lon,
       importance: r.importance,
       category: r.category,
       userSubmitted: r.userSubmitted
@@ -212,13 +219,16 @@ function upsertSeeds(db: Database.Database, seedPath: string): void {
   const seeds = JSON.parse(readFileSync(seedPath, 'utf8')) as SeedEvent[]
   const stmt = db.prepare(
     `INSERT INTO events
-       (id, title, body, from_ma, to_ma, uncertainty_ma, importance, category, source_url, license, user_submitted, created_at)
-     VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 0, 0)
+       (id, title, body, from_ma, to_ma, uncertainty_ma, lat, lon, importance, category, source_url, license, user_submitted, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)
      ON CONFLICT (id) DO UPDATE SET
        title = excluded.title,
        body = excluded.body,
        from_ma = excluded.from_ma,
        to_ma = excluded.to_ma,
+       uncertainty_ma = excluded.uncertainty_ma,
+       lat = excluded.lat,
+       lon = excluded.lon,
        importance = excluded.importance,
        category = excluded.category,
        source_url = excluded.source_url,
@@ -227,7 +237,20 @@ function upsertSeeds(db: Database.Database, seedPath: string): void {
   )
   const upsertAll = db.transaction((rows: SeedEvent[]) => {
     for (const r of rows) {
-      stmt.run(r.id, r.title, r.body, r.fromMa, r.toMa, r.importance, r.category, r.sourceUrl, r.license)
+      stmt.run(
+        r.id,
+        r.title,
+        r.body,
+        r.fromMa,
+        r.toMa,
+        r.uncertaintyMa ?? null,
+        r.lat ?? null,
+        r.lon ?? null,
+        r.importance,
+        r.category,
+        r.sourceUrl,
+        r.license
+      )
     }
   })
   upsertAll(seeds)

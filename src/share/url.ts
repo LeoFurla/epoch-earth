@@ -23,6 +23,8 @@ export interface ShareState {
   k: ScaleK
   cam: CameraPose
   eventId: string | null
+  /** Written only when on, so normal links keep their old shape. */
+  paleo?: boolean
 }
 
 export interface ParsedShare {
@@ -30,6 +32,8 @@ export interface ParsedShare {
   k: ScaleK | null
   cam: CameraPose | null
   eventId: string | null
+  /** M8 prototype: ?paleo=1 turns on the paleogeography keyframes. */
+  paleo: boolean
 }
 
 // Must match the OrbitControls zoom clamps in GlobeScene.
@@ -75,7 +79,8 @@ export function parseShare(search: URLSearchParams | string): ParsedShare {
     ma: maFromToken(p.get('ma')),
     k: parseK(p.get('k')),
     cam: camFromToken(p.get('cam')),
-    eventId: eventFromToken(p.get('ev'))
+    eventId: eventFromToken(p.get('ev')),
+    paleo: p.get('paleo') === '1'
   }
 }
 
@@ -85,5 +90,6 @@ export function encodeShare(st: ShareState): string {
   p.set('k', String(st.k))
   p.set('cam', `${round3(st.cam.x)},${round3(st.cam.y)},${round3(st.cam.z)}`)
   if (st.eventId !== null) p.set('ev', st.eventId)
+  if (st.paleo === true) p.set('paleo', '1')
   return p.toString()
 }

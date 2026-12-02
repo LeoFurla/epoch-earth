@@ -21,6 +21,8 @@
   import SubmitForm from './components/SubmitForm.svelte'
   import SettingsModal from './components/SettingsModal.svelte'
   import textureUrl from './assets/earth-daymap.webp'
+  import { PALEO_ASSETS, paleoCredit } from './paleo/manifest'
+  import { coverageNote, selectFrame } from './paleo/select'
 
   const PRESENT_YEAR = new Date().getFullYear()
 
@@ -58,6 +60,11 @@
   let cloudsOn = $state(loadStoredClouds()) // persisted since it moved to the settings modal
   let settingsOpen = $state(false) // settings dialog (M7)
   let sheetExpanded = $state(false) // mobile bottom sheet, expanded?
+  // M8 prototype flag: ?paleo=1 swaps in baked paleogeography keyframes.
+  // It is a dev flag — off unless the URL asks for it, and it is not a
+  // setting the user is meant to discover.
+  const paleoDev = shared.paleo
+  let paleoFocussed = false // the camera nudge happens once per page load
 
   const INTRO_KEY = 'epoch-earth.intro-seen'
   function initialIntroSeen(): boolean {
@@ -161,6 +168,7 @@
     s = next
     refreshPanel()
     globe?.setEra(maFromSlider(s, k))
+    applyPaleo(maFromSlider(s, k))
     scheduleUrl()
   }
 
@@ -181,6 +189,7 @@
     s = sliderFromMa(ma, next)
     refreshPanel()
     globe?.setEra(ma)
+    applyPaleo(ma)
     scheduleUrl()
   }
 
@@ -242,6 +251,7 @@
     s = Math.min(1, s + (speed / 600) * dt)
     refreshPanel()
     globe?.setEra(maFromSlider(s, k))
+    applyPaleo(maFromSlider(s, k))
     scheduleUrl()
     if (s >= 1) {
       playing = false
@@ -306,11 +316,37 @@
     sheetToggleEl?.focus()
   }
 
+  /**
+   * M8 prototype (dev flag): show a baked reconstruction when the manifest
+   * covers this age, and an explicit "no reconstruction" globe when it does
+   * not — never a silent fall back to modern geography (concept §5).
+   */
+  function applyPaleo(ma: number): void {
+    if (!paleoDev) return
+    const asset = selectFrame(PALEO_ASSETS, ma)
+    globe?.setPaleoFrame(asset === null ? null : asset.assetUrl, asset === null)
+    // Point the camera at the interesting side of the reconstruction once, on
+    // first load only — after that the user owns the view (and the spin).
+    if (asset && !paleoFocussed && asset.focusLon !== undefined) {
+      paleoFocussed = true
+      globe?.focusLongitude(asset.focusLon)
+    }
+  }
+
+  /** HUD line: which reconstruction is on screen, and its license. */
+  function paleoLine(ma: number): string {
+    const asset = selectFrame(PALEO_ASSETS, ma)
+    if (asset !== null) return `${paleoCredit(asset)} · ${asset.license}`
+    const note = coverageNote(PALEO_ASSETS, ma)
+    return `No reconstruction for this age${note ? ` — ${note}` : ''}`
+  }
+
   onMount(() => {
     globe = new GlobeScene(canvasEl, textureUrl)
     globe.onPoseChange = () => scheduleUrl()
     if (shared.cam !== null) globe.setCameraPose(shared.cam)
     globe.setEra(maFromSlider(s, k))
+    applyPaleo(maFromSlider(s, k))
     globe.setCloudsEnabled(cloudsOn)
     globe.setAmbientRotation(effectiveRotation)
     window.addEventListener('keydown', onGlobalKeydown)
@@ -342,7 +378,12 @@
     <header class="hud">
       <div class="readout" aria-label="Current age">{readout}</div>
       <div class="era-line" aria-label="Geologic interval">{eraText}</div>
-      <div class="illus">Modern geography — illustrative</div>
+      {#if paleoDev}
+        <!-- The "modern geography" pill would contradict the credit line. -->
+        <div class="paleo-note" role="status">{paleoLine(ageMa)}</div>
+      {:else}
+        <div class="illus">Modern geography — illustrative</div>
+      {/if}
       <div class="controls">
         <button class="play" aria-label={playing ? 'Pause' : 'Play'} onclick={togglePlay}>
           {playing ? '❚❚' : '▶'}
