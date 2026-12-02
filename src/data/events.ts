@@ -16,7 +16,12 @@ export interface EpochEvent {
   license: string | null // license of the source material
   fromMa: number // older bound
   toMa: number | null // younger bound; null = point event
-  uncertaintyMa: number | null // ± in Ma, from what was typed
+  uncertaintyMa: number | null // ± in Ma (user events: from what was typed; curated: publication tolerance)
+  /** Modern coordinates of the event's place (curated, M8a); null = no anchor.
+   *  Present-day position of the feature, not its paleolocation — V2.1 event
+   *  focus is where these become useful. */
+  lat: number | null
+  lon: number | null
   importance: 1 | 2 | 3 | 4 | 5
   category: EventCategory
   userSubmitted: boolean

@@ -21,6 +21,8 @@ const point = (id: string, ma: number, importance: EpochEvent['importance'] = 3)
   fromMa: ma,
   toMa: null,
   uncertaintyMa: null,
+  lat: null,
+  lon: null,
   importance,
   category: 'life',
   userSubmitted: false
@@ -40,6 +42,8 @@ const range = (
   fromMa,
   toMa,
   uncertaintyMa: null,
+  lat: null,
+  lon: null,
   importance,
   category: 'climate',
   userSubmitted: false
