@@ -85,6 +85,19 @@ body {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 
+/* Attribution link in the paleo credit line (M8): small, but readable. */
+.paleo-src {
+  color: #9ec7ff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding: 0 0.15rem;
+}
+
+.paleo-src:hover,
+.paleo-src:focus-visible {
+  color: #d7e8ff;
+}
+
 .illus {
   align-self: flex-start;
   font-size: 0.72rem;

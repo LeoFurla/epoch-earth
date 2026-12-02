@@ -56,6 +56,16 @@ needed after frontend changes.
   (eons/eras/periods/epochs incl. CGMW boundary colors, in
   `src/data/divisions.ts`). Glaciation intervals per the ICS 2023-09
   timescale (Huronian, Sturtian, Marinoan, Quaternary).
+- Palaeogeography keyframes (`?paleo=1`): **CAO2024** full-plate model — Cao,
+  Collins, Pisarevsky, Flament, Li, Hasterok & Müller (2024), "Earth's tectonic
+  and plate boundary evolution over 1.8 billion years", *Geoscience Frontiers*
+  15:101922,
+  [10.1016/j.gsf.2024.101922](https://doi.org/10.1016/j.gsf.2024.101922), data
+  [10.5281/zenodo.13628813](https://doi.org/10.5281/zenodo.13628813) — **CC BY 4.0**,
+  reconstructed at bake time with the [GPlates Web Service](https://gws.gplates.org)
+  and rasterised by `tools/bake-paleo-set.ts`. Each manifest entry carries its own
+  citation, license and limitations; the deep-time band is labelled "crust, not
+  coastlines".
 
 ## Ports & volumes
 
@@ -64,26 +74,55 @@ needed after frontend changes.
 
 ## Dev flag: paleogeography keyframes (`?paleo=1`)
 
-M8 prototype, off unless the URL asks for it:
+M8 asset pipeline, off unless the URL asks for it:
 
-    ?ma=150&k=3&paleo=1     # Late Jurassic coastlines (MERDITH2021, CC BY 4.0)
-    ?ma=1500&k=3&paleo=1    # outside coverage -> explicit "no reconstruction" globe
+    ?ma=300&k=3&paleo=1     # Pangaea merged (CAO2024 coastlines, CC BY 4.0)
+    ?ma=1000&k=3&paleo=1    # Rodinia-era crust blocks (labelled: crust, not coastlines)
+    ?ma=2500&k=3&paleo=1    # outside coverage -> explicit "no reconstruction" globe
 
-The asset manifest is `src/paleo/manifest.ts` (age span, source, citation,
-license, confidence, limitations) and selection is `src/paleo/select.ts`. Ages
-with no coverage never fall back to modern geography: the globe renders blank
-with its clouds off and the HUD says so.
+**42 baked keyframes from one plate model, CAO2024** (Cao et al. 2024, Gondwana
+Research; CC BY 4.0), covering **1800–0 Ma with no gaps**:
 
-### Baking a keyframe
+| Band | Ages | Texture | What the HUD says it is |
+|---|---|---|---|
+| coastlines | 538.8 → 2.58 Ma (32 frames) | 2048×1024 PNG, 24–34 KB | "Reconstruction ~X Ma" |
+| continental crust | 1800 → 590 Ma (10 frames) | 1024×512 PNG, 7–10 KB | "Continental crust (not coastlines) ~X Ma" |
+
+Keyframe ages are ICS boundaries plus a few event anchors (Pangaea assembly and
+breakup, South Atlantic rifting, Rodinia, the Snowball boundaries, Deccan); each
+frame's span runs to the midpoint with its neighbours, so the coverage is
+contiguous, never overlapping, and **never crossfaded** — an age outside the
+coverage renders a blank globe with its clouds off rather than modern geography.
+The manifest (`src/paleo/manifest.ts`) carries per-age span, source, citation,
+license, confidence and limitations; selection is `src/paleo/select.ts`; the
+measured per-frame table (age span, land fraction, focus longitude, byte counts)
+is generated: `src/paleo/keyframes.generated.ts`.
+
+### Baking the keyframe set
 
 ```bash
-curl -o /tmp/frame.json "https://gws.gplates.org/reconstruct/coastlines/?time=150&model=MERDITH2021&wrap=true"
+docker run --rm -v "$PWD":/app -w /app node:24-slim \
+  node tools/bake-paleo-set.ts --check          # ~2 min, 42 keyframes, ≈1 MB out
+```
+
+Reads the plan (`tools/paleo-keyframe-plan.ts`), fetches reconstructed coastlines
+from the GPlates Web Service, bakes each frame into `src/assets/paleo/` and
+regenerates the manifest table. `--check` re-rasterises every frame at half
+resolution and fails if the land fraction moves (the unioned fill is
+resolution-independent, so a disagreement means a broken bake, not a different
+coastline). `--dry` measures without writing; `--only <id>` restricts the run.
+
+A single frame from GeoJSON you already have:
+
+```bash
+curl -o /tmp/frame.json "https://gws.gplates.org/reconstruct/coastlines/?time=150&model=CAO2024&wrap=true"
 docker run --rm -v "$PWD":/app -v /tmp:/data -w /app node:24-slim \
   node tools/bake-paleo-frame.ts --in /data/frame.json --out /data/frame.png --width 2048
 ```
 
-GeoJSON coastlines in, equirectangular land/ocean PNG out (~25–35 KB), in about
-0.4 s. No GDAL, no Python, no desktop GIS. The GPlates Web Service is a
-prototyping tool only — the app serves the baked file and never calls it at
-runtime. Source datasets and their licenses are listed in
+GeoJSON in, equirectangular land/ocean PNG out (~25–35 KB) in about 0.4 s. No
+GDAL, no Python, no desktop GIS. The GPlates Web Service is a **baking tool
+only** — the app serves the baked files and never calls it at runtime. Source
+datasets, licenses and the model-family decision (CAO2024, measured against
+MERDITH2021 and MULLER2022) are recorded in
 `ideas/earth/FEATURES/m8-paleo-sources.md` (outside this repo).

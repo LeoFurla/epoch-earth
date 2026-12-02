@@ -3,6 +3,91 @@
 All notable changes to Epoch Earth are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.0] - 2026-12-02
+
+### Added
+
+- M8d — the paleogeography **asset set** behind `?paleo=1`: one 150 Ma
+  prototype keyframe becomes **42 baked keyframes covering 1800–0 Ma with no
+  gaps**, from a single plate model, **CAO2024** (Cao et al. 2024, Geoscience
+  Frontiers 15:101922, CC BY 4.0).
+  - **32 coastline keyframes** at 2048×1024 (538.8 → 2.58 Ma) and **10
+    continental-crust keyframes** at 1024×512 (1800 → 590 Ma). Textures total
+    **1.01 MB** — 3.4 % of the 30 MB V2 asset budget.
+  - **Keyframe ages are ICS boundaries plus event anchors** (Pangaea assembly
+    and breakup, South Atlantic rifting onset, Rodinia assembly and breakup,
+    the Sturtian/Marinoan boundaries, Deccan volcanism), not an even grid.
+    Each frame's span runs to the midpoint with its neighbouring ages, so the
+    coverage is contiguous, never overlaps, and never crossfades two keyframes.
+  - **`tools/paleo-keyframe-plan.ts`** is the single source of truth for the
+    set (ages, anchors, model, resolution, coverage bounds) and derives the
+    spans; **`tools/bake-paleo-set.ts`** fetches, bakes and regenerates
+    `src/paleo/keyframes.generated.ts` — the per-frame table of age span,
+    measured land fraction, polygon count, focus longitude and byte counts.
+    `--check` re-rasterises each frame at half resolution and fails the bake if
+    the land fraction moves (the unioned fill is resolution-independent);
+    `--dry` measures without writing.
+  - **`tools/paleo-bake-core.ts`**: the rasterisation, focus-longitude choice
+    and PNG encoding now live in one module shared by both bakers. The focus
+    longitude is measured per frame (area-weighted land inside a 180° window)
+    instead of hand-picked.
+  - **Manifest generated from the table**, with per-band wording: coastline
+    frames read "Reconstruction ~X Ma" (confidence medium), crust frames read
+    "Continental crust (not coastlines) ~X Ma" (confidence low) and say on
+    screen that only reconstructed crust is drawn — the sea is missing and an
+    assembled supercontinent reads as separate blocks.
+  - Textures are pulled in with `import.meta.glob(…, query: '?url')`: the
+    bundle carries only the URL map, and only the selected frame's PNG is
+    fetched.
+  - HUD credit line gains a **source link** (href = sourceUrl, full citation as
+    its title) so the CC-BY dataset is traceable from the screen that uses it.
+
+- The paleo texture cache in `GlobeScene` is **bounded** (4 entries, oldest
+  non-displayed frame disposed). With one prototype frame it did not matter; with
+  42, scrubbing 0–1800 Ma would have held every texture on the GPU at once.
+
+### Changed
+
+- The single MERDITH2021 prototype frame is replaced by the CAO2024 set. That
+  is a measured choice, not a preference: CAO2024's baked land masks are
+  pixel-identical to MERDITH2021 at 150 and 300 Ma (0.0 % differing pixels,
+  1.2 % at 540 Ma), while MULLER2022 differs by 21–31 % of the map — so one
+  reference frame now covers 1800–0 Ma without longitudes drifting between
+  keyframes. PALEOMAP PaleoCoastlines stays the documented cross-check.
+- `tools/bake-paleo-frame.ts` keeps its CLI and behaviour, now as a thin
+  wrapper over the shared core.
+- `tsconfig.json` includes `tools/`, so the bakers are typechecked.
+
+### Tests
+
+- 18 files / **120 tests** (was 18 / 112): the manifest must name a texture that
+  exists on disk for every entry, **byte for byte** (the shipped file size must
+  equal the size the bake recorded); the generated table's text must start with
+  what the generator emits (no hand-edited asset table); coverage 0–1800 Ma contiguous with no
+  gap or overlap; no age claimed outside the model's published range; the crust
+  band labelled as crust; measured land fractions inside their bands and the
+  Pangaea-assembly signal present in the numbers; and the generated table
+  matching the keyframe plan exactly, which catches a stale asset table.
+
+### Verified (uitest)
+
+- `m8d-keyframes.js`: every age fetches exactly its own keyframe (700 → crust-720,
+  300 → coastlines-299, 145 → coastlines-145, 2500 Ma → no paleo texture at all),
+  the crust label reads on screen, and the credit line is legible at 1280×800 and
+  390×844. No console errors, no 404s.
+- `m8d-scrub.js`: 15 scrub steps from 1700 → 20 Ma crossing the crust/coastline
+  band boundary — 15 texture requests, 0 repeats, the globe keeps rendering, and
+  the HUD label flips from "Continental crust (not coastlines)" to
+  "Reconstruction" at the boundary.
+
+### Performance
+
+- First load 630 KB → **645.6 KB** JS (the keyframe table and URL map) and 8.31 →
+  8.46 KB CSS (the attribution link). Measured via uitest (`perf-m8d.js`): modern path 828 KB transfer,
+  heap 9.8 MB, 24 FPS — unchanged from v0.5.0; the paleo path fetches the day
+  map plus exactly one keyframe (24–32 KB coastlines, 7–10 KB crust). No
+  texture is fetched for ages with no reconstruction.
+
 ## [0.5.0] - 2026-12-02
 
 ### Added
