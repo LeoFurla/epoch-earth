@@ -3,6 +3,77 @@
 All notable changes to Epoch Earth are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.7.0] - 2026-12-02
+
+### Added
+
+- **V2.0a — "Ancient geography" is a user setting** (V2.0 milestone, first
+  half): the M8 paleogeography keyframe layer leaves the `?paleo=1` dev flag
+  and ships as a toggle in the settings dialog, **default on** on every device
+  class (a static keyframe is not an animation, so there is no mobile default
+  and no reduced-motion gate). Persisted in localStorage
+  (`epoch-earth.paleo`, `src/state/paleoSetting.ts`) like rotation/clouds/k.
+- **The three-case rule, each case labelled on screen** (`paleoVisualState`,
+  `src/paleo/select.ts`):
+  - inside a keyframe span → the baked frame plus a credit line (what the
+    picture is, which age it is for, source link, license);
+  - 4540–1800 Ma, where no reconstruction exists → the modern daymap with its
+    era shading plus "No reconstruction for this age — Reconstructions exist
+    back to ~1800 Ma" and the "Modern geography — illustrative" pill. This
+    replaces the M8 prototype's blank globe for uncovered ages: a documented
+    gap stated out loud beats an empty planet;
+  - inside the coverage but with the baked texture missing (a bake/asset
+    failure) → the explicit blank globe. Selection runs against the full
+    generated plan, not only the assets that resolved, so a failure can never
+    quietly fall back to modern geography. A texture that fails to load at
+    runtime is remembered as failed and treated the same way.
+- **Clouds are hidden while a reconstruction is on screen** — visually only:
+  the modern cloud shell hides the coastlines the frame exists to show, and the
+  stored cloud setting is untouched, so switching the keyframes off restores the
+  user's clouds.
+- **Camera focus follows the frame, never the user**: `focusLongitude` re-points
+  once per keyframe and stops entirely as soon as the camera has been moved or a
+  shared `?cam=` was restored.
+- **Share URLs pin the state** (`?paleo=1` / `?paleo=0`, tri-state): a shared
+  link wins over the stored setting for that load without rewriting it, and the
+  M8-era `?paleo=1` links keep working verbatim.
+- **Settings dialog, fourth section** with the toggle plus a coverage note
+  generated from the manifest (`coverageSummary` in `src/paleo/manifest.ts`:
+  "~1800 Ma → today · CAO2024 · CC BY 4.0") and the stated limitation that the
+  coastline-only frames have no sea level, so dry land is overstated.
+
+### Fixed
+
+- The settings dialog no longer overlaps the HUD. Its clearance was a hardcoded
+  11rem band, which the permanent reconstruction credit line outgrew; the HUD
+  band is now measured and published as `--hud-band` (ResizeObserver in
+  `App.svelte`), so the dialog clears the HUD whatever the current line count is
+  (verified 1280×640, 1280×800; mobile keeps its sheet-anchored rule).
+
+### Performance
+
+- Modern path (toggle off) unchanged against the v0.6.0 baseline: 833 KB first
+  load / 9.77 MB heap / 24 FPS headless. Default on adds exactly one keyframe
+  texture (~30 KB); a full 1700 → 0 Ma scrub fetched 13 unique textures with 0
+  repeats and the GPU cache stayed bounded at 4.
+
+### Tests
+
+- 19 files / 138 tests (was 120): `tests/paleoSetting.test.ts` (parse,
+  round-trip, corrupt/broken storage, the URL pin not rewriting storage),
+  share-URL pin round-trips, and the three-case rule including the
+  missing-asset failure for every one of the 42 planned ages. The existing paleo
+  manifest invariants (byte-for-byte textures, contiguous 0–1800 Ma coverage, no
+  out-of-range claim, crust band labelled) are untouched.
+
+### Known gaps
+
+- Pre-existing, unchanged by this release and **not** fixed here: on some phone
+  sizes (measured 390×844 and 390×700) the mobile bottom sheet at `75dvh` pushes
+  the slider band up into the HUD control row, so ▶/speed/⚙ are covered while the
+  event sheet is expanded. Found by the V2.0a uitest tasks; needs its own patch.
+- Phone perf rows in `docs/PERF-BASELINE.md` are still TODO.
+
 ## [0.6.0] - 2026-12-02
 
 ### Added

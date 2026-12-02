@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { K_PRESETS, type ScaleK } from '../time/mapping'
+  import { PALEO_ASSETS, coverageSummary } from '../paleo/manifest'
 
   interface Props {
     k: ScaleK
@@ -8,13 +9,30 @@
     /** false while the OS requests reduced motion — rotation must not animate */
     rotationAdjustable: boolean
     cloudsOn: boolean
+    paleoOn: boolean
     setK: (next: ScaleK) => void
     setRotation: (on: boolean) => void
     setClouds: (on: boolean) => void
+    setPaleo: (on: boolean) => void
     onClose: () => void
   }
 
-  let { k, rotationOn, rotationAdjustable, cloudsOn, setK, setRotation, setClouds, onClose }: Props = $props()
+  let {
+    k,
+    rotationOn,
+    rotationAdjustable,
+    cloudsOn,
+    paleoOn,
+    setK,
+    setRotation,
+    setClouds,
+    setPaleo,
+    onClose
+  }: Props = $props()
+
+  // Coverage wording generated from the manifest, not hardcoded: if the keyframe
+  // set grows, the note follows it.
+  const paleoCoverage = coverageSummary(PALEO_ASSETS)
 
   let dialogEl: HTMLDivElement
 
@@ -84,6 +102,23 @@
       {/each}
     </div>
     <p class="hint">How much of the timeline is given to recent time. Higher k resolves the last few hundred million years in more detail.</p>
+  </section>
+
+  <section class="setting">
+    <h3>Ancient geography</h3>
+    <button class="switch" role="switch" aria-checked={paleoOn} onclick={() => setPaleo(!paleoOn)}>
+      {paleoOn ? 'on' : 'off'}
+    </button>
+    {#if paleoCoverage}
+      <p class="hint">
+        Baked paleogeography reconstructions replace the modern map wherever they exist: {paleoCoverage.hudText}. Off shows the
+        modern daymap at every age. While a reconstruction is on screen its cloud shell is hidden — your cloud setting itself
+        is unchanged. Coastline-only frames: no sea level, so dry land is overstated (sea level is planned for a later
+        version). Older ages show the modern map, labelled illustrative.
+      </p>
+    {:else}
+      <p class="hint">No reconstruction set is bundled with this build.</p>
+    {/if}
   </section>
 
   <section class="setting">

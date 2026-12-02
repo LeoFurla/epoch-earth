@@ -81,7 +81,7 @@ const FRAG = /* glsl */ `
   uniform float uIce;
   uniform vec3 uAtmoColor;
   uniform float uAtmoStrength;
-  uniform float uNoData; // 1 = no reconstruction available for this age (M8 dev flag)
+  uniform float uNoData; // 1 = a keyframe was selected but its texture is missing (asset failure)
   varying vec3 vNormal;
   varying vec3 vWorldPos;
   varying vec2 vUv;
@@ -111,8 +111,11 @@ const FRAG = /* glsl */ `
     // Snowball: white ice coverage.
     surf = mix(surf, vec3(0.91, 0.95, 1.0) * (0.28 + 0.72 * lambert), uIce);
 
-    // M8 dev flag: ages with no reconstruction are shown as an explicitly
-    // blank globe rather than quietly reusing modern geography (§5 V2.0).
+    // V2.0a: a *failure* looks like a failure. If the manifest selects a
+    // keyframe for this age but its baked texture could not load, the globe
+    // renders explicitly blank instead of quietly reusing modern geography.
+    // Ages outside the coverage are a different case: the modern map, labelled
+    // as illustrative by the HUD (no uNoData).
     surf = mix(surf, vec3(0.10, 0.12, 0.16) * (0.30 + 0.70 * lambert), uNoData);
 
     // Ocean specular: Blue Marble ocean reads as dark blue-dominant
@@ -157,17 +160,23 @@ export class GlobeScene {
   private currentMa = 0
   private cloudUniforms!: Record<string, THREE.IUniform>
   private dayMap: THREE.Texture
-  // M8 prototype: baked paleogeography keyframes, loaded on demand and kept
+  // V2.0a (M8d set): baked paleogeography keyframes, loaded on demand and kept
   // cached so scrubbing across a keyframe span does not re-fetch the asset.
   // Bounded: the shipped set is 42 frames, and scrubbing 0–1800 Ma would
   // otherwise hold every one of them on the GPU at once (~250 MB). Oldest
   // entry (never the one on screen) is disposed when the cache is full.
   private paleoTextures = new Map<string, THREE.Texture>()
+  // Frames whose load failed this session (see setPaleoFrame).
+  private failedFrames = new Set<string>()
   private static readonly PALEO_CACHE_MAX = 4
   // True while the explicit "no reconstruction" globe is on screen: the cloud
   // shell is switched off, because weather over an undefined surface reads as
   // data that does not exist.
   private noData = false
+  // V2.0a: true while a baked paleo keyframe is the day texture. Clouds are
+  // suppressed visually (the modern cloud shell hides the coastlines the
+  // frame exists to show) — the user's stored cloud setting is untouched.
+  private keyframeShown = false
   // Meshes are instance fields so the ambient rotation can spin them (M7).
   private earthMesh!: THREE.Mesh
   private cloudMesh!: THREE.Mesh
@@ -300,33 +309,54 @@ export class GlobeScene {
     this.uniforms.uIce.value = st.ice
     const [r, g, b] = atmoColor(st.atmo)
     this.uniforms.uAtmoColor.value.setRGB(r, g, b)
-    this.cloudUniforms.uClouds.value = st.clouds * (this.cloudsEnabled && !this.noData ? 1 : 0)
+    this.cloudUniforms.uClouds.value =
+      st.clouds * (this.cloudsEnabled && !this.noData && !this.keyframeShown ? 1 : 0)
     this.requestRender()
   }
 
   /**
-   * Paleogeography keyframe (M8 prototype, dev flag only).
+   * Paleogeography keyframe (V2.0a: the "Ancient geography" setting).
    *
-   * `url` swaps the day texture for a baked reconstruction; `null` with
-   * `noData = true` renders the explicit "no reconstruction for this age"
-   * state; both null restores the modern daymap (flag off — the normal app).
+   * `url` swaps the day texture for a baked reconstruction (and suppresses the
+   * cloud shell while it is on screen — visually only, `cloudsEnabled` keeps
+   * the user's stored choice); `null` with `noData = true` renders the explicit
+   * "no reconstruction" failure state; both null restores the modern daymap
+   * (setting off, or an age outside the coverage).
    */
   setPaleoFrame(url: string | null, noData: boolean): void {
     if (url !== null) {
-      let tex = this.paleoTextures.get(url)
+      const frameUrl = url
+      if (this.failedFrames.has(frameUrl)) {
+        // A frame known to be broken keeps the failure state instead of looping
+        // fetch → fail → blank globe on every age sample in its span.
+        this.setPaleoFrame(null, true)
+        return
+      }
+      let tex = this.paleoTextures.get(frameUrl)
       if (tex === undefined) {
-        tex = new THREE.TextureLoader().load(
-          url,
+        const loaded = new THREE.TextureLoader().load(
+          frameUrl,
           undefined,
           undefined,
-          () => this.requestRender()
+          () => {
+            // A texture that failed to load at runtime (a partial dist, a
+            // truncated asset) is an asset failure, not a frame: drop it and
+            // render the explicit no-reconstruction state, so the HUD never
+            // credits a black sphere as "Reconstruction ~X Ma".
+            this.paleoTextures.delete(frameUrl)
+            this.failedFrames.add(frameUrl)
+            loaded.dispose()
+            if (this.uniforms.uDay.value === loaded) this.setPaleoFrame(null, true)
+            else this.requestRender()
+          }
         )
+        tex = loaded
         tex.colorSpace = THREE.SRGBColorSpace
         tex.wrapS = THREE.RepeatWrapping
-        this.paleoTextures.set(url, tex)
+        this.paleoTextures.set(frameUrl, tex)
         if (this.paleoTextures.size > GlobeScene.PALEO_CACHE_MAX) {
           for (const [oldUrl, old] of this.paleoTextures) {
-            if (oldUrl === url) continue // never evict the frame being shown
+            if (oldUrl === frameUrl) continue // never evict the frame being shown
             this.paleoTextures.delete(oldUrl)
             old.dispose()
             break
@@ -334,13 +364,20 @@ export class GlobeScene {
         }
       }
       this.noData = false
+      this.keyframeShown = true
       this.uniforms.uDay.value = tex
       this.uniforms.uNoData.value = 0
+      this.cloudUniforms.uClouds.value = 0 // immediate, before the next setEra
     } else {
       this.uniforms.uDay.value = this.dayMap
       this.uniforms.uNoData.value = noData ? 1 : 0
       this.noData = noData
-      if (noData) this.cloudUniforms.uClouds.value = 0 // immediate, before the next setEra
+      this.keyframeShown = false
+      // noData keeps the immediate suppression (weather over an undefined
+      // surface); an uncovered age showing the modern map re-applies the era
+      // and user cloud gating through the next setEra.
+      if (noData) this.cloudUniforms.uClouds.value = 0
+      else this.setEra(this.currentMa)
     }
     this.requestRender()
   }

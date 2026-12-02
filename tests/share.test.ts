@@ -64,3 +64,32 @@ describe('shareable URLs (M6)', () => {
     expect(parsed.eventId).toBeNull()
   })
 })
+
+describe('paleo pin in share URLs (V2.0a)', () => {
+  it('pins the state: writes ?paleo=1 when on, ?paleo=0 when off', () => {
+    const on = encodeShare({ ma: 300, k: 3, cam: { x: 0, y: 0.6, z: 3.2 }, eventId: null, paleo: true })
+    expect(on).toContain('paleo=1')
+    const off = encodeShare({ ma: 300, k: 3, cam: { x: 0, y: 0.6, z: 3.2 }, eventId: null, paleo: false })
+    expect(off).toContain('paleo=0')
+  })
+
+  it('writes nothing when the state is not provided (old link shape)', () => {
+    const q = encodeShare({ ma: 300, k: 3, cam: { x: 0, y: 0.6, z: 3.2 }, eventId: null })
+    expect(q).not.toContain('paleo')
+  })
+
+  it('round-trips both pins', () => {
+    const encode = (paleo: boolean) =>
+      parseShare(encodeShare({ ma: 1500, k: 3, cam: { x: 0, y: 0.6, z: 3.2 }, eventId: null, paleo }))
+    expect(encode(true).paleo).toBe(true)
+    expect(encode(false).paleo).toBe(false)
+  })
+
+  it('an absent or malformed paleo parses as null (the setting applies)', () => {
+    expect(parseShare('?ma=100').paleo).toBeNull()
+    expect(parseShare('?paleo=yes').paleo).toBeNull()
+    expect(parseShare('?paleo=2').paleo).toBeNull()
+    expect(parseShare('?paleo=').paleo).toBeNull()
+  })
+})
+

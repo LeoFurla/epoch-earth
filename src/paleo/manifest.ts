@@ -24,6 +24,7 @@
  * re-bake; MULLER2022 differs by 21–31 % of the map and is not used.
  */
 import { GENERATED_KEYFRAMES, type GeneratedKeyframe } from './keyframes.generated'
+import type { PaleoSpan } from './select'
 
 export type PaleoConfidence = 'high' | 'medium' | 'low' | 'illustrative'
 export type PaleoLayer = 'coastlines' | 'crust'
@@ -163,4 +164,54 @@ export const PALEO_ASSETS: PaleoAsset[] = GENERATED_KEYFRAMES.map(toAsset).filte
 /** Credit line shown while a keyframe is on screen. */
 export function paleoCredit(asset: PaleoAsset): string {
   return `${asset.hudLabel} ~${Math.round(asset.ma)} Ma · ${asset.sourceName}`
+}
+
+/**
+ * Set-level coverage summary (V2.0a): what the settings dialog and the
+ * uncovered-age HUD line are allowed to claim, generated from the manifest
+ * rather than hardcoded — if the set grows, the wording follows it.
+ * The model/license come from the first entry: sound while the set is one
+ * model family (tests/paleo.test.ts asserts every frame is CAO2024), and a
+ * future mixed-family set must extend this instead of inheriting it.
+ */
+export interface PaleoCoverageSummary {
+  oldestMa: number
+  youngestMa: number
+  model: string
+  license: string
+  /** e.g. "1800 Ma → today · Cao et al. (2024) plate model · CC BY 4.0" */
+  hudText: string
+}
+
+export function coverageSummary(assets: PaleoAsset[]): PaleoCoverageSummary | null {
+  if (assets.length === 0) return null
+  const oldestMa = Math.max(...assets.map((a) => a.fromMa))
+  const youngestMa = Math.min(...assets.map((a) => a.toMa))
+  const model = assets[0].modelVersion
+  const license = assets[0].license
+  const youngest = youngestMa <= 1 ? 'today' : `~${Math.round(youngestMa)} Ma`
+  return {
+    oldestMa,
+    youngestMa,
+    model,
+    license,
+    hudText: `~${Math.round(oldestMa)} Ma → ${youngest} · ${model} · ${license}`
+  }
+}
+
+/**
+ * Settings-dialog note: which span is missing when an age has no keyframe.
+ * The crust band ends at 564 Ma and the coastline band starts at 538.8 Ma —
+ * the Cambrian base. A coverage hole inside the claimed range is named as
+ * such instead of reading like "the model just stops here". The shipped set
+ * has no hole (tests/paleo.test.ts asserts contiguity); this is the guard.
+ */
+export function coverageHoleNote(spans: PaleoSpan[], ma: number): string | null {
+  if (spans.some((a) => ma <= a.fromMa && ma >= a.toMa)) return null
+  const younger = spans.filter((a) => a.fromMa < ma).sort((a, b) => b.fromMa - a.fromMa)[0]
+  const older = spans.filter((a) => a.toMa > ma).sort((a, b) => a.toMa - b.toMa)[0]
+  if (younger && older) {
+    return `gap between the reconstructions at ~${Math.round(older.toMa)} Ma and ~${Math.round(younger.fromMa)} Ma`
+  }
+  return null
 }
