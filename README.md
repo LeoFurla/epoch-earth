@@ -45,11 +45,16 @@ needed after frontend changes.
 - Globe texture: NASA Blue Marble (public domain), 2K equirectangular daymap
   as distributed by Solar System Scope, shipped as WebP
   (`src/assets/earth-daymap.webp`).
-- Chronostratigraphy: ICS 2023-09 boundary data as published in the
-  [`vygstep/strat_chart`](https://github.com/vygstep/strat_chart) repository
-  (eons/eras/periods/epochs incl. CGMW boundary colors, in
-  `src/data/divisions.ts`). Glaciation intervals per the ICS 2023-09
-  timescale (Huronian, Sturtian, Marinoan, Quaternary).
+- Chronostratigraphy: the International Chronostratigraphic Chart (edition
+  2023-09), published by the International Commission on Stratigraphy (ICS),
+  boundary colors by the Commission for the Geological Map of the World
+  (CGMW), Paris. Boundary data (eons/eras/periods/epochs, in
+  `src/data/divisions.ts`) taken from the ICS chart dataset
+  [`i-c-stratigraphy/chart`](https://github.com/i-c-stratigraphy/chart),
+  **CC BY 4.0**, via the
+  [`vygstep/strat_chart`](https://github.com/vygstep/strat_chart) mirror.
+  Glaciation intervals per the same timescale (Huronian, Sturtian, Marinoan,
+  Quaternary).
 - Palaeogeography keyframes (the **Ancient geography** setting, `?paleo=1|0`):
   **CAO2024** full-plate model: Cao, Collins, Pisarevsky, Flament, Li,
   Hasterok & Müller (2024), "Earth's tectonic and plate boundary evolution over
