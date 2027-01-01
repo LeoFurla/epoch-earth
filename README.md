@@ -62,6 +62,13 @@ needed after frontend changes.
   license and limitations; the deep-time band is labelled "crust, not
   coastlines".
 
+## License
+
+Code: MIT (see `LICENSE`). Bundled assets keep their own terms: the globe
+texture is public domain (NASA Blue Marble), the chronostratigraphy data is
+ICS/CGMW as credited above, and the paleogeography keyframes are CAO2024,
+CC BY 4.0 (Cao et al. 2024).
+
 ## Ports & volumes
 
 - **8100**: single `app` container (API + static)
