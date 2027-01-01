@@ -2,7 +2,7 @@
  * Globe scene (M1): one textured sphere + starfield + OrbitControls
  * (pan/orbit, clamped zoom, no deep zoom). Plain Three.js.
  *
- * Rendering policy: render on demand — only draw while controls move
+ * Rendering policy: render on demand - only draw while controls move
  * (including the damping tail), while time plays, or after a resize. The one
  * sanctioned exception is the ambient rotation (M7, setAmbientRotation): while
  * the setting is on, the tab is visible and the user is not orbiting, the
@@ -12,7 +12,17 @@
 
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { eraState, atmoColor, oceanColor, ATMO_STRENGTH } from './era'
+import {
+  eraState,
+  atmoColor,
+  oceanColor,
+  landTintColor,
+  sunColor,
+  hazeTint,
+  SUN_MIN_INTENSITY,
+  ATMO_PRE_GOE,
+  ATMO_STRENGTH
+} from './era'
 import { landMaskFor } from './landMask'
 
 const VERT = /* glsl */ `
@@ -29,7 +39,7 @@ const VERT = /* glsl */ `
 
 // Cloud layer: procedural FBM value noise on a slightly larger sphere.
 // Each octave uses an integer frequency and the lattice indices are
-// wrapped with mod, so the noise is domain-periodic — seamless at the
+// wrapped with mod, so the noise is domain-periodic - seamless at the
 // texture seam. Gated by uClouds (era weight × user toggle).
 const CLOUD_FRAG = /* glsl */ `
   uniform float uClouds;
@@ -75,6 +85,56 @@ const CLOUD_FRAG = /* glsl */ `
   }
 `
 
+// Haze veil (V2.0b): the sky's volume, not only the limb tint - a transparent
+// shell around the globe. Low-frequency noise so the veil reads as atmosphere;
+// the lattice wrap keeps it seamless at the texture seam, like the cloud layer.
+// Driven by uHaze (combined pre-GOE haze + steam weight) and uHazeColor
+// (steam-white during the Hadean steam phase, sulfur haze otherwise).
+const HAZE_FRAG = /* glsl */ `
+  uniform float uHaze;
+  uniform vec3 uHazeColor;
+  uniform vec3 uSunDir;
+  varying vec3 vNormal;
+  varying vec2 vUv;
+
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+  }
+
+  float vnoise(vec2 p, vec2 f) {
+    vec2 i = floor(p);
+    vec2 fr = fract(p);
+    vec2 u = fr * fr * (3.0 - 2.0 * fr);
+    vec2 m = mod(i, f);
+    return mix(
+      mix(hash(m), hash(mod(m + vec2(1.0, 0.0), f)), u.x),
+      mix(hash(mod(m + vec2(0.0, 1.0), f)), hash(mod(m + vec2(1.0, 1.0), f)), u.y),
+      u.y
+    );
+  }
+
+  float fbm(vec2 uv) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) {
+      vec2 f = vec2(6.0, 3.0) * float(1 << i);
+      v += a * vnoise(uv * f, f);
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  void main() {
+    float n = fbm(vUv);
+    float alpha = uHaze * (0.55 + 0.45 * n) * 0.30;
+    if (alpha < 0.004) discard;
+    float lambert = max(dot(normalize(vNormal), uSunDir), 0.0);
+    vec3 col = uHazeColor * (0.55 + 0.45 * lambert);
+    gl_FragColor = vec4(col, alpha);
+    #include <colorspace_fragment>
+  }
+`
+
 const FRAG = /* glsl */ `
   uniform sampler2D uDay;
   uniform vec3 uSunDir;
@@ -85,6 +145,12 @@ const FRAG = /* glsl */ `
   uniform float uNoData; // 1 = a keyframe was selected but its texture is missing (asset failure)
   uniform float uLand; // 0 = illustrative ocean world: the daymap's continents are not drawn
   uniform vec3 uOcean; // era sea palette, used when uLand = 0
+  uniform float uSunIntensity; // V2.0b: young-Sun dimming (1 = modern)
+  uniform vec3 uSunColor; // V2.0b: young-Sun colour (white = modern)
+  uniform float uLandTintW; // V2.0b: era land-tint weight over the daymap
+  uniform vec3 uLandTint; // V2.0b: era land-tint colour
+  uniform float uSeaTint; // V2.0b: era sea tint over the daymap (1 - ocean weight)
+  uniform float uEraDaymap; // 1 = the modern daymap is the surface authority
   varying vec3 vNormal;
   varying vec3 vWorldPos;
   varying vec2 vUv;
@@ -96,10 +162,20 @@ const FRAG = /* glsl */ `
 
     vec3 day = texture2D(uDay, vUv).rgb;
 
+    // Ocean-ish pixel test (blue-dominant). Computed once and reused for the
+    // era tint and the ocean specular, so the tint cannot corrupt the mask.
+    float seaMask = smoothstep(0.08, 0.2, (day.b - day.r) - 0.05);
+
+    // V2.0b era tint over the modern daymap (illustrative): the sea takes the
+    // era palette, the land the era vegetation tint. Only while the daymap is
+    // the surface authority - a baked keyframe is data and stays untouched.
+    day = mix(day, uOcean, seaMask * uSeaTint * uEraDaymap);
+    day = mix(day, uLandTint, (1.0 - seaMask) * uLandTintW * uEraDaymap);
+
     // Ocean world (an age with no reconstruction, V2.0a follow-up): a smooth
     // global sea in the era's colour. The brightness variation is a few percent
     // of the same hue at wavelengths far larger than any continent, on purpose
-    // — it stops the sphere reading as a flat ball without implying land.
+    // - it stops the sphere reading as a flat ball without implying land.
     // Periodic in u (whole multiples of π) so it is seamless at the texture
     // seam; the longitude-dependent terms are attenuated toward the poles by
     // pl, because every u collapses to one point there and an unattenuated
@@ -109,9 +185,14 @@ const FRAG = /* glsl */ `
     float w = 0.5 + 0.5 * (0.6 * sin(12.56637 * vUv.x + 0.7) * sin(12.56637 * vUv.y + 1.3) * pl + 0.4 * sin(25.13274 * vUv.x - 2.0) * cos(18.84956 * vUv.y) * pl);
     vec3 sea = mix(uOcean, uOcean * 1.5 + vec3(0.012, 0.02, 0.004), 0.35 * w) * (1.0 - 0.25 * lat);
 
-    // Modern day surface — or a baked keyframe: uLand is 1 whenever a texture
-    // is the authority, so that path stays pixel-identical.
-    vec3 surf = mix(sea, day, uLand) * (0.16 + 0.84 * lambert);
+    // Modern day surface - or a baked keyframe: uLand is 1 whenever a texture
+    // is the authority, so that path stays pixel-identical. The young Sun
+    // (V2.0b) is environmental lighting, not a surface tint: it deliberately
+    // rides every surface (keyframes and the ocean world included, since the
+    // faint Sun lit the whole planet), unlike the era tints which are gated to
+    // the daymap. At modern weights it is the identity, so the modern path is
+    // unchanged.
+    vec3 surf = mix(sea, day, uLand) * (0.16 + 0.84 * lambert) * uSunColor * uSunIntensity;
 
     // Hadean: dark cooling crust with glowing lava cracks (procedural
     // crackle so the surface is not a flat disc).
@@ -125,8 +206,14 @@ const FRAG = /* glsl */ `
     );
     surf = mix(surf, lava, uLava);
 
-    // Snowball: white ice coverage.
-    surf = mix(surf, vec3(0.91, 0.95, 1.0) * (0.28 + 0.72 * lambert), uIce);
+    // Snowball (V2.0b): latitude-shaped ice. The coverage weight pushes the
+    // ice edge from the poles toward the equator, so a Snowball reads as an
+    // extent hypothesis and the Quaternary tint as polar caps rather than a
+    // flat white wash. At full coverage the edge passes the equator and the
+    // result matches the old uniform white-out.
+    float iceEdge = 1.0 - uIce * 1.15;
+    float iceMask = smoothstep(iceEdge - 0.12, iceEdge + 0.12, lat);
+    surf = mix(surf, vec3(0.91, 0.95, 1.0) * (0.28 + 0.72 * lambert), uIce * iceMask);
 
     // V2.0a: a *failure* looks like a failure. If the manifest selects a
     // keyframe for this age but its baked texture could not load, the globe
@@ -137,10 +224,10 @@ const FRAG = /* glsl */ `
 
     // Ocean specular: Blue Marble ocean reads as dark blue-dominant
     // pixels (b clearly above r); land, deserts and ice do not. With the land
-    // mask off the whole surface is sea, so the test is skipped — including on
+    // mask off the whole surface is sea, so the test is skipped - including on
     // a Snowball sea, where the glint reads as light on ice-covered water
     // (deliberate: gating it with uIce would change the modern path too).
-    float ocean = mix(1.0, smoothstep(0.08, 0.2, (day.b - day.r) - 0.05), uLand) * (1.0 - uLava) * (1.0 - uNoData);
+    float ocean = mix(1.0, seaMask, uLand) * (1.0 - uLava) * (1.0 - uNoData);
     vec3 H = normalize(V + uSunDir);
     float spec = pow(max(dot(N, H), 0.0), 48.0) * ocean * 0.6;
 
@@ -162,7 +249,7 @@ const FRAG = /* glsl */ `
 const AMBIENT_SPIN_DEG_PER_SEC = 1.5
 /** Clouds drift slightly faster than the surface, so they are not locked to it. */
 const CLOUD_DRIFT_FACTOR = 1.3
-/** Pause window after an OrbitControls 'end' — covers wheel zoom (see 'end'). */
+/** Pause window after an OrbitControls 'end' - covers wheel zoom (see 'end'). */
 const WHEEL_RESUME_DELAY_MS = 200
 const DEG = Math.PI / 180
 
@@ -179,6 +266,9 @@ export class GlobeScene {
   private cloudsEnabled = true
   private currentMa = 0
   private cloudUniforms!: Record<string, THREE.IUniform>
+  // V2.0b: the haze veil shell (pre-GOE haze + Hadean steam atmosphere).
+  private hazeMesh!: THREE.Mesh
+  private hazeUniforms!: Record<string, THREE.IUniform>
   private dayMap: THREE.Texture
   // V2.0a (M8d set): baked paleogeography keyframes, loaded on demand and kept
   // cached so scrubbing across a keyframe span does not re-fetch the asset.
@@ -195,7 +285,7 @@ export class GlobeScene {
   private noData = false
   // V2.0a: true while a baked paleo keyframe is the day texture. Clouds are
   // suppressed visually (the modern cloud shell hides the coastlines the
-  // frame exists to show) — the user's stored cloud setting is untouched.
+  // frame exists to show) - the user's stored cloud setting is untouched.
   private keyframeShown = false
   // V2.0a: the "no reconstruction" ages show an illustrative ocean world
   // instead of the modern continents. Only meaningful while the modern daymap
@@ -222,7 +312,7 @@ export class GlobeScene {
 
     // Earth: 2:1 equirectangular texture on a unit sphere with a small
     // era shader (M2): day texture + lambert sun, Hadean lava emissive,
-    // Snowball ice, fresnel atmosphere rim — all driven by Ma uniforms.
+    // Snowball ice, fresnel atmosphere rim - all driven by Ma uniforms.
     this.dayMap = new THREE.TextureLoader().load(
       textureUrl,
       undefined,
@@ -242,7 +332,13 @@ export class GlobeScene {
       uAtmoStrength: { value: ATMO_STRENGTH },
       uNoData: { value: 0 },
       uLand: { value: 1 },
-      uOcean: { value: new THREE.Color(...oceanColor(1)) }
+      uOcean: { value: new THREE.Color(...oceanColor(1)) },
+      uSunIntensity: { value: 1 },
+      uSunColor: { value: new THREE.Color(1, 1, 1) },
+      uLandTintW: { value: 0 },
+      uLandTint: { value: new THREE.Color(...landTintColor(0)) },
+      uSeaTint: { value: 0 },
+      uEraDaymap: { value: 1 }
     }
     // The cloud layer shares the sun-direction uniform object.
     this.cloudUniforms = { uClouds: { value: 0 }, uSunDir: this.uniforms.uSunDir }
@@ -270,6 +366,27 @@ export class GlobeScene {
     const clouds = new THREE.Mesh(new THREE.SphereGeometry(1.015, 64, 40), cloudMat)
     this.cloudMesh = clouds
     this.scene.add(clouds)
+
+    // Haze veil (V2.0b): a transparent shell outside the cloud layer, the
+    // sky's volume rather than only the limb tint. Hidden entirely when the
+    // weight is zero, so the modern path pays nothing for it. It does not
+    // spin with the surface - it is sky, not geography.
+    this.hazeUniforms = {
+      uHaze: { value: 0 },
+      uHazeColor: { value: new THREE.Color(...ATMO_PRE_GOE) },
+      uSunDir: this.uniforms.uSunDir
+    }
+    const hazeMat = new THREE.ShaderMaterial({
+      uniforms: this.hazeUniforms,
+      vertexShader: VERT,
+      fragmentShader: HAZE_FRAG,
+      transparent: true,
+      depthWrite: false
+    })
+    const haze = new THREE.Mesh(new THREE.SphereGeometry(1.035, 48, 32), hazeMat)
+    haze.visible = false
+    this.hazeMesh = haze
+    this.scene.add(haze)
 
     // Starfield: ~1500 points on a large sphere around the globe.
     const starCount = 1500
@@ -303,7 +420,7 @@ export class GlobeScene {
     })
     // Interaction-aware rotation (M7): only manual orbit/zoom pauses the spin
     // and it resumes when the user releases. Timeline dragging and autoplay
-    // never touch this — they only call setEra().
+    // never touch this - they only call setEra().
     // Wheel zoom dispatches start and end within the same event, so a short
     // cooldown after 'end' is what makes a scroll-zoom pause the spin.
     this.controls.addEventListener('start', () => {
@@ -326,7 +443,7 @@ export class GlobeScene {
   /**
    * Drive the era uniforms from the current age (Ma).
    * Weights are continuous in Ma (src/globe/era.ts), so changes are
-   * always crossfades — never hard swaps.
+   * always crossfades - never hard swaps.
    */
   setEra(ma: number): void {
     const st = eraState(ma)
@@ -337,6 +454,21 @@ export class GlobeScene {
     this.uniforms.uAtmoColor.value.setRGB(r, g, b)
     const [or, og, ob] = oceanColor(st.ocean)
     this.uniforms.uOcean.value.setRGB(or, og, ob)
+    // V2.0b: the young Sun dims and warms the light (identity at modern
+    // weights), the era tints ride the daymap surface, and the haze veil
+    // combines the pre-GOE haze with the Hadean steam atmosphere.
+    this.uniforms.uSunIntensity.value = SUN_MIN_INTENSITY + (1 - SUN_MIN_INTENSITY) * st.sun
+    const [sr, sg, sb] = sunColor(st.sun)
+    this.uniforms.uSunColor.value.setRGB(sr, sg, sb)
+    this.uniforms.uLandTintW.value = st.landTint
+    const [lr, lg, lb] = landTintColor(st.landGreen)
+    this.uniforms.uLandTint.value.setRGB(lr, lg, lb)
+    this.uniforms.uSeaTint.value = 1 - st.ocean
+    const haze = Math.max(1 - st.atmo, st.steam)
+    this.hazeUniforms.uHaze.value = haze
+    const [hr, hg, hb] = hazeTint(st.steam, haze)
+    this.hazeUniforms.uHazeColor.value.setRGB(hr, hg, hb)
+    this.hazeMesh.visible = haze > 0.005
     this.cloudUniforms.uClouds.value =
       st.clouds * (this.cloudsEnabled && !this.noData && !this.keyframeShown ? 1 : 0)
     this.requestRender()
@@ -346,7 +478,7 @@ export class GlobeScene {
    * Paleogeography keyframe (V2.0a: the "Ancient geography" setting).
    *
    * `url` swaps the day texture for a baked reconstruction (and suppresses the
-   * cloud shell while it is on screen — visually only, `cloudsEnabled` keeps
+   * cloud shell while it is on screen - visually only, `cloudsEnabled` keeps
    * the user's stored choice); `null` with `noData = true` renders the explicit
    * "no reconstruction" failure state; both null restores the modern daymap
    * (setting off) or the illustrative ocean world (a gap age, see
@@ -425,7 +557,7 @@ export class GlobeScene {
   /**
    * The land mask only ever applies while the modern daymap is the bound
    * texture: a baked keyframe is the authority at ages it covers, and the
-   * asset-failure surface has its own state — masking either would erase the
+   * asset-failure surface has its own state - masking either would erase the
    * thing the scene is trying to show.
    */
   private applyLandMask(): void {
@@ -434,6 +566,10 @@ export class GlobeScene {
       keyframeShown: this.keyframeShown,
       noData: this.noData
     })
+    // V2.0b: the era tint (sea palette + land vegetation) is allowed only
+    // while the modern daymap is the surface authority - never over a baked
+    // keyframe, the ocean world or the failure surface.
+    this.uniforms.uEraDaymap.value = !this.oceanWorld && !this.keyframeShown && !this.noData ? 1 : 0
   }
 
   /**
@@ -458,7 +594,7 @@ export class GlobeScene {
   }
 
   /**
-   * Ambient globe rotation (M7) — a user setting, independent of timeline
+   * Ambient globe rotation (M7) - a user setting, independent of timeline
    * autoplay and of the selected age. Rotates the earth and cloud meshes,
    * never the camera: the camera pose (and with it the shareable ?cam= and
    * the URL sync callback) is untouched.
@@ -480,7 +616,7 @@ export class GlobeScene {
 
   /**
    * Visibility gate (M7): the continuous loop stops while the tab is hidden.
-   * On the way back the loop is re-armed with the normal 30-frame tail — that
+   * On the way back the loop is re-armed with the normal 30-frame tail - that
    * tail always outlives the 200 ms interaction cooldown, so a hide/show that
    * happens while the cooldown is still running can never strand the loop.
    */
@@ -503,7 +639,7 @@ export class GlobeScene {
 
   /**
    * Camera pose for shareable URLs (M6). Pan is disabled so the target is
-   * always the origin — the camera position alone is the full pose.
+   * always the origin - the camera position alone is the full pose.
    */
   getCameraPose(): { x: number; y: number; z: number } {
     return {

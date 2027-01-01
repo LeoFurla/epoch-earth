@@ -3,6 +3,38 @@
 All notable changes to Epoch Earth are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.8.0] - 2027-01-01
+
+### Added
+
+- **V2.0b era palette** (illustrative, shader-only, data-free): the globe's era
+  look is keyed on the bundled ICS divisions instead of hardcoded weights
+  (`src/globe/era.ts`), so the palette follows the timescale.
+  - **Hadean cooling sequence**: the steam atmosphere rises as the lava fades
+    (crust forms, oceans condense) and is gone between the Neoarchean and
+    Mesoarchean bases. It feeds a volumetric haze veil: a shell around the
+    globe, not only the limb tint, steam-white during the steam phase and
+    sulfur-hued in the pre-GOE haze. The shell is hidden at zero weight, so the
+    modern path pays nothing for it.
+  - **Faint young Sun**: surface light dims to ~72 % and warms in colour across
+    the Archean, reaching modern output at the Phanerozoic base. Identity at
+    modern weights, so the present day is unchanged.
+  - **Latitude-shaped ice**: the glaciation weight now pushes the ice edge from
+    the poles toward the equator, so Snowball states read as an extent
+    hypothesis and the Quaternary tint as polar caps rather than a flat white
+    wash. Full coverage still matches the old uniform white-out.
+  - **Era land tint over the daymap**: barren rock before the land-plant
+    boundary (Middle Ordovician base), greening through the
+    Devonian/Carboniferous, handed back to the daymap by the Permian base.
+  - **Era sea tint over the daymap**: the anoxic sea palette tints the daymap's
+    ocean at pre-GOE ages, matching the ocean world's sea.
+  - The tints apply only while the modern daymap is the surface authority:
+    baked keyframes are data and stay untouched.
+  - Every palette value is illustrative and the HUD keeps saying so; nothing
+    implies a validated palaeoceanographic model.
+- Tests: steam/sun/land-tint bands and their division-boundary contract,
+  palette-helper blends, continuity and bounds for the new weights.
+
 ## [0.7.1] - 2026-12-03
 
 ### Changed
