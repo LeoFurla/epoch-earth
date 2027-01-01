@@ -1,24 +1,18 @@
 # Epoch Earth
 
 Deep-time visualizer: a 3D Earth you can orbit while a time slider sweeps from
-4.54 billion years ago to today, with a live event panel. Personal homelab app —
-LAN `ip:8100`, no login in v1.
-
-**Status: M7** (v0.3.0) — ambient globe rotation as a user setting, plus a
-settings dialog for the timeline scale (k), rotation and the cloud layer.
-Earlier milestones: M5 stabilisation (0.1.1), M6 UX redesign + shareable URLs
-+ event detail view + k setting (0.2.0), M3 SQLite/Drizzle events, M2 ICS
-divisions + era shader, M1 vertical slice. Full spec:
-`/DATA/AppData/dev/ideas/earth/CONCEPT.md`.
+4.54 billion years ago to today, with a live event panel. Personal project: the
+app runs on your own LAN over Tailscale (port 8100), no login in v1. This repo
+is public source; the app itself is not hosted publicly.
 
 ## Layout
 
-- `src/` — Svelte 5 frontend (Vite)
-- `server/` — Fastify API (TypeScript, run directly by Node 24)
-- `tests/` — Vitest
-- `dist/` — frontend build output (gitignored, bind-mounted read-only)
+- `src/`: Svelte 5 frontend (Vite)
+- `server/`: Fastify API (TypeScript, run directly by Node 24)
+- `tests/`: Vitest
+- `dist/`: frontend build output (gitignored, bind-mounted read-only)
 
-## Develop (no npm on the host — run tooling in a container)
+## Develop (no npm on the host: run tooling in a container)
 
 ```sh
 # install
@@ -43,7 +37,7 @@ docker compose build && docker compose up -d
 # → http://<lan-ip>:8100  (Tailscale works too)
 ```
 
-A rebuilt `dist/` is served from the host per request — no container restart
+A rebuilt `dist/` is served from the host per request; no container restart is
 needed after frontend changes.
 
 ## Credits
@@ -57,25 +51,25 @@ needed after frontend changes.
   `src/data/divisions.ts`). Glaciation intervals per the ICS 2023-09
   timescale (Huronian, Sturtian, Marinoan, Quaternary).
 - Palaeogeography keyframes (the **Ancient geography** setting, `?paleo=1|0`):
-  **CAO2024** full-plate model — Cao,
-  Collins, Pisarevsky, Flament, Li, Hasterok & Müller (2024), "Earth's tectonic
-  and plate boundary evolution over 1.8 billion years", *Geoscience Frontiers*
-  15:101922,
+  **CAO2024** full-plate model: Cao, Collins, Pisarevsky, Flament, Li,
+  Hasterok & Müller (2024), "Earth's tectonic and plate boundary evolution over
+  1.8 billion years", *Geoscience Frontiers* 15:101922,
   [10.1016/j.gsf.2024.101922](https://doi.org/10.1016/j.gsf.2024.101922), data
-  [10.5281/zenodo.13628813](https://doi.org/10.5281/zenodo.13628813) — **CC BY 4.0**,
-  reconstructed at bake time with the [GPlates Web Service](https://gws.gplates.org)
-  and rasterised by `tools/bake-paleo-set.ts`. Each manifest entry carries its own
-  citation, license and limitations; the deep-time band is labelled "crust, not
+  [10.5281/zenodo.13628813](https://doi.org/10.5281/zenodo.13628813),
+  **CC BY 4.0**. Reconstructed at bake time with the
+  [GPlates Web Service](https://gws.gplates.org) and rasterised by
+  `tools/bake-paleo-set.ts`. Each manifest entry carries its own citation,
+  license and limitations; the deep-time band is labelled "crust, not
   coastlines".
 
 ## Ports & volumes
 
-- **8100** — single `app` container (API + static)
-- `epoch-earth_db` — named SQLite volume (wired up in M3)
+- **8100**: single `app` container (API + static)
+- `epoch-earth_db`: named SQLite volume (wired up in M3)
 
 ## Ancient geography (paleogeography keyframes)
 
-A user setting — Settings → **Ancient geography**, default **on**, persisted in
+A user setting: Settings → **Ancient geography**, default **on**, persisted in
 localStorage (`epoch-earth.paleo`), and pinned by a shared link (`?paleo=1` /
 `?paleo=0`; the link's value wins for that load, `?paleo=1` links from M8 keep
 working verbatim):
@@ -91,7 +85,7 @@ What the globe shows, by age (the rule the HUD states out loud):
 |---|---|
 | inside a keyframe span | the baked frame + a credit line (what it is, which age, source, license); clouds hidden while it is on screen (the stored cloud setting is untouched) |
 | 4540–1800 Ma (no reconstruction exists) | **no land is drawn at all**: an illustrative global ocean in the era's sea palette (anoxic green-grey before the Great Oxidation, blue after), with the era's ice states and a "No reconstruction for this age … Illustrative ocean surface — no land reconstruction" label. 4540–3800 Ma is the Hadean molten-crust state instead, and the pill says "molten surface" there. Inventing modern continents at 2.5 Ga would read as a map |
-| inside coverage but the baked texture is missing | an explicit blank globe — an asset failure must look like a failure |
+| inside coverage but the baked texture is missing | an explicit blank globe: an asset failure must look like a failure |
 
 **42 baked keyframes from one plate model, CAO2024** (Cao et al. 2024, Gondwana
 Research; CC BY 4.0), covering **1800–0 Ma with no gaps**:
@@ -104,10 +98,10 @@ Research; CC BY 4.0), covering **1800–0 Ma with no gaps**:
 Keyframe ages are ICS boundaries plus a few event anchors (Pangaea assembly and
 breakup, South Atlantic rifting, Rodinia, the Snowball boundaries, Deccan); each
 frame's span runs to the midpoint with its neighbours, so the coverage is
-contiguous, never overlapping, and **never crossfaded** — an age outside the
-coverage says so and shows **no land at all** (an illustrative ocean surface) rather
-than inventing modern continents. Coastline-only frames overstate dry land (no
-sea level: 33.6 % at 66 Ma), which the settings note states.
+contiguous, never overlapping, and **never crossfaded**: an age outside the
+coverage says so and shows **no land at all** (an illustrative ocean surface)
+rather than inventing modern continents. Coastline-only frames overstate dry
+land (no sea level: 33.6 % at 66 Ma), which the settings note states.
 The manifest (`src/paleo/manifest.ts`) carries per-age span, source, citation,
 license, confidence and limitations; selection is `src/paleo/select.ts`; the
 measured per-frame table (age span, land fraction, focus longitude, byte counts)
@@ -137,7 +131,6 @@ docker run --rm -v "$PWD":/app -v /tmp:/data -w /app node:24-slim \
 
 GeoJSON in, equirectangular land/ocean PNG out (~25–35 KB) in about 0.4 s. No
 GDAL, no Python, no desktop GIS. The GPlates Web Service is a **baking tool
-only** — the app serves the baked files and never calls it at runtime. Source
+only**; the app serves the baked files and never calls it at runtime. Source
 datasets, licenses and the model-family decision (CAO2024, measured against
-MERDITH2021 and MULLER2022) are recorded in
-`ideas/earth/FEATURES/m8-paleo-sources.md` (outside this repo).
+MERDITH2021 and MULLER2022) are recorded in the project notes outside this repo.
