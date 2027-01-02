@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { eraState, atmoColor, oceanColor, smoothstep, ATMO_PRE_GOE, ATMO_MODERN, OCEAN_ANOXIC, OCEAN_MODERN } from '../src/globe/era'
+import {
+  eraState,
+  atmoColor,
+  oceanColor,
+  landTintColor,
+  sunColor,
+  hazeTint,
+  smoothstep,
+  ATMO_PRE_GOE,
+  ATMO_MODERN,
+  OCEAN_ANOXIC,
+  OCEAN_MODERN,
+  LAND_BARREN,
+  LAND_GREEN,
+  SUN_YOUNG,
+  SUN_MODERN,
+  SUN_MIN_INTENSITY,
+  STEAM_WHITE
+} from '../src/globe/era'
 import { T0_MA } from '../src/time/mapping'
 
 describe('era visual weights', () => {
@@ -68,7 +86,9 @@ describe('era visual weights', () => {
     let prev = eraState(T0_MA)
     for (let ma = T0_MA; ma >= 0; ma -= 1) {
       const st = eraState(ma)
-      for (const key of ['lava', 'ice', 'atmo', 'ocean', 'clouds'] as const) {
+      for (
+        const key of ['lava', 'steam', 'ice', 'atmo', 'ocean', 'landTint', 'landGreen', 'sun', 'clouds'] as const
+      ) {
         expect(Math.abs(st[key] - prev[key]), `${key} at ${ma} Ma`).toBeLessThanOrEqual(0.5)
       }
       prev = st
@@ -78,7 +98,9 @@ describe('era visual weights', () => {
   it('weights always stay in [0, 1]', () => {
     for (let ma = 0; ma <= T0_MA; ma += 25) {
       const st = eraState(ma)
-      for (const key of ['lava', 'ice', 'atmo', 'ocean', 'clouds'] as const) {
+      for (
+        const key of ['lava', 'steam', 'ice', 'atmo', 'ocean', 'landTint', 'landGreen', 'sun', 'clouds'] as const
+      ) {
         expect(st[key]).toBeGreaterThanOrEqual(0)
         expect(st[key]).toBeLessThanOrEqual(1)
       }
@@ -127,5 +149,68 @@ describe('era visual weights', () => {
     const mid = oceanColor(0.5)
     expect(mid[2]).toBeGreaterThan(OCEAN_ANOXIC[2])
     expect(mid[2]).toBeLessThan(OCEAN_MODERN[2])
+  })
+
+  // V2.0b: the Hadean cooling sequence — steam rises as the lava fades and is
+  // gone between the Neoarchean and Mesoarchean bases.
+  it('the steam atmosphere rises as the lava fades and is gone by the Neoarchean base', () => {
+    expect(eraState(4540).steam).toBeCloseTo(0, 6)
+    expect(eraState(4031).steam).toBeCloseTo(0, 6)
+    expect(eraState(3900).steam).toBeGreaterThan(0)
+    expect(eraState(3800).steam).toBeCloseTo(1, 6)
+    expect(eraState(3400).steam).toBeCloseTo(1, 6)
+    expect(eraState(3000).steam).toBeGreaterThan(0)
+    expect(eraState(3000).steam).toBeLessThan(1)
+    expect(eraState(2800).steam).toBeCloseTo(0, 6)
+    expect(eraState(2500).steam).toBe(0)
+  })
+
+  it('the Sun is faint on the Archean plateau and modern from the Phanerozoic base', () => {
+    expect(eraState(4540).sun).toBeCloseTo(0, 6)
+    expect(eraState(3200).sun).toBeCloseTo(0, 6)
+    expect(eraState(2000).sun).toBeGreaterThan(0.3)
+    expect(eraState(2000).sun).toBeLessThan(0.6)
+    expect(eraState(538.8).sun).toBeCloseTo(1, 6)
+    expect(eraState(0).sun).toBeCloseTo(1, 6)
+  })
+
+  it('the land tint covers the pre-vegetation globe and is back to the daymap by the Permian base', () => {
+    expect(eraState(1000).landTint).toBeCloseTo(1, 6)
+    expect(eraState(420).landTint).toBeCloseTo(1, 6)
+    expect(eraState(330).landTint).toBeGreaterThan(0.4)
+    expect(eraState(330).landTint).toBeLessThan(0.7)
+    expect(eraState(298.9).landTint).toBeCloseTo(0, 6)
+    expect(eraState(0).landTint).toBe(0)
+    // Colour: barren above the land-plant boundary, green by the Carboniferous.
+    expect(eraState(500).landGreen).toBeCloseTo(0, 6)
+    expect(eraState(420).landGreen).toBeGreaterThan(0.3)
+    expect(eraState(420).landGreen).toBeLessThan(0.6)
+    expect(eraState(358.9).landGreen).toBeCloseTo(1, 6)
+  })
+
+  it('the tint bands sit on the ICS division boundaries they claim', () => {
+    // Middle Ordovician base (land plants), Carboniferous base (coal forests),
+    // Permian base (tint off), Phanerozoic base (modern Sun), Mesoarchean base
+    // (faint-Sun plateau). The palette follows the bundled timescale.
+    expect(eraState(470).landGreen).toBeCloseTo(0, 6)
+    expect(eraState(358.9).landTint).toBeCloseTo(1, 6)
+    expect(eraState(538.8).sun).toBeCloseTo(1, 6)
+    expect(eraState(3200).sun).toBeCloseTo(0, 6)
+  })
+
+  it('the V2.0b palette helpers blend and match both ends', () => {
+    expect(landTintColor(0)[0]).toBeCloseTo(LAND_BARREN[0], 6)
+    expect(landTintColor(1)[1]).toBeCloseTo(LAND_GREEN[1], 6)
+    const lm = landTintColor(0.5)
+    expect(lm[0]).toBeGreaterThan(LAND_GREEN[0])
+    expect(lm[0]).toBeLessThan(LAND_BARREN[0])
+    expect(sunColor(0)[0]).toBeCloseTo(SUN_YOUNG[0], 6)
+    expect(sunColor(1)[0]).toBeCloseTo(SUN_MODERN[0], 6)
+    expect(SUN_MIN_INTENSITY).toBeGreaterThan(0.5)
+    expect(SUN_MIN_INTENSITY).toBeLessThan(1)
+    // Steam-white dominates while the steam weight outweighs the haze weight.
+    expect(hazeTint(1, 1)[0]).toBeCloseTo(STEAM_WHITE[0], 6)
+    expect(hazeTint(0, 1)[0]).toBeCloseTo(ATMO_PRE_GOE[0], 6)
+    expect(hazeTint(0, 0)[0]).toBeCloseTo(ATMO_PRE_GOE[0], 6)
   })
 })

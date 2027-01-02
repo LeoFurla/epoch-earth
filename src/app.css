@@ -399,9 +399,16 @@ body {
     position: relative;
     flex-direction: column;
     --sheet: 40dvh;
+    /* The expanded sheet is capped so the slider band, docked above the sheet,
+       never rises into the HUD controls on short screens: at a flat 75dvh the
+       slider lifted into the play/speed/settings row at 390x844 and 390x700.
+       The reservation is the HUD top inset + the measured HUD band (published
+       by App.svelte) + the slider band and its gap, so the cap follows the real
+       HUD height (the credit line wraps on narrow widths) instead of a guess. */
+    --sheet-cap: calc(100dvh - var(--hud-top, 1rem) - var(--hud-band, 10.5rem) - 5rem);
   }
   .app.app-expanded {
-    --sheet: 75dvh;
+    --sheet: min(75dvh, var(--sheet-cap));
   }
   .stage {
     flex: none;
