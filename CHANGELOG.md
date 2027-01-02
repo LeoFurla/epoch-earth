@@ -35,6 +35,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Tests: steam/sun/land-tint bands and their division-boundary contract,
   palette-helper blends, continuity and bounds for the new weights.
 
+### Fixed
+
+- **Mobile sheet / HUD collision**: on short screens (390x844, 390x700) the
+  expanded event sheet's flat 75dvh lifted the docked slider band into the
+  play/speed/settings row. The expanded sheet is now capped at
+  `100dvh - HUD top inset - measured HUD band - slider band and gap`, so the
+  cap follows the real HUD height (the reconstruction credit wraps on narrow
+  widths) instead of a guess. The collapsed 40dvh sheet is unchanged.
+
 ## [0.7.1] - 2026-12-03
 
 ### Changed
